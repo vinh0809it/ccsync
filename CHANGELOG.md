@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-04
 
 **Store format 2.** Stores made by ccsync 0.1 can't be read (set up a new
 one); `ccsync migrate` and 0.1's single-store config are gone.
