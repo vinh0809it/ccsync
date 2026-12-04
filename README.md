@@ -219,21 +219,6 @@ unreadable.
   memory and never written to disk.
 - **Credentials** are never read or stored: ccsync runs your `git` and `gh`.
 
-## Upgrading from 0.1.x
-
-0.2 uses store format 2 (the store key, companion directories, compression).
-
-1. Upgrade ccsync on **every** machine first — 0.1.x can't read a migrated
-   store.
-2. On one machine run `ccsync migrate` (one-time; ~1.5 s per session).
-3. Re-push from the machine where each session lives to add its subagents
-   and tool results (sessions migrated from 0.1.x only contain the
-   transcript).
-
-A machine set up by 0.1 keeps working: its store shows up as `default`. If
-a 0.1.x machine pushes after the migration, `ccsync ls` warns about the
-entries it can't read; running `ccsync migrate` again converts them.
-
 ## Caveats
 
 - The `.jsonl` transcript format is **internal to Claude Code** and can change
@@ -261,7 +246,6 @@ entries it can't read; running `ccsync migrate` again converts them.
 
 ```
 ccsync.json                      plaintext marker {"format": 2}
-check.age                        known value, passphrase-encrypted (compatibility)
 key.age                          store key, passphrase-encrypted
 sessions/<uuid>/data.age         encrypted bundle (transcript + companion dir);
                                  past 45 MB continued in data.age.1, data.age.2, ...
@@ -304,7 +288,7 @@ go test ./...
 They run against real bare git remotes and folders in temp dirs, simulating
 several machines: two-machine round trips through git and through a synced
 folder, fast-forward rules, push failures and races, dirty-clone recovery,
-process locking, migration from format 1, path relocation, bundle
+process locking, path relocation, bundle
 validation, a "nothing readable in the store" leak check, and the GUI API
 over HTTP.
 

@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 )
 
@@ -31,23 +30,6 @@ func TestWrongPassphraseFails(t *testing.T) {
 	}
 	if _, err := Decrypt("wrong", blob); err == nil {
 		t.Fatal("decrypt with wrong passphrase should fail")
-	}
-}
-
-func TestCheckBlob(t *testing.T) {
-	blob, err := NewCheckBlob("pass")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := VerifyCheckBlob("pass", blob); err != nil {
-		t.Fatalf("valid passphrase rejected: %v", err)
-	}
-	err = VerifyCheckBlob("nope", blob)
-	if err == nil {
-		t.Fatal("wrong passphrase accepted")
-	}
-	if !strings.Contains(err.Error(), "passphrase") {
-		t.Fatalf("error should hint at the passphrase, got: %v", err)
 	}
 }
 

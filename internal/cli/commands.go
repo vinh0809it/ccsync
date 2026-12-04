@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"sort"
@@ -48,10 +47,6 @@ func (c *cli) init(args []string) error {
 		return err
 	}
 	cl, err := c.stores().Add(spec, pass)
-	if errors.Is(err, store.ErrNeedsMigration) {
-		fmt.Fprintf(c.out, "Joined store %q, made by ccsync 0.1.x; run: ccsync migrate\n", spec.Name)
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -275,7 +270,7 @@ func (c *cli) ls(args []string) error {
 		return err
 	}
 	for _, id := range unreadable {
-		fmt.Fprintf(c.err, "warning: can't read %s (pushed by an outdated ccsync? run: ccsync migrate)\n", id)
+		fmt.Fprintf(c.err, "warning: can't read %s (pushed by an incompatible ccsync?)\n", id)
 	}
 	if len(metas) == 0 {
 		fmt.Fprintln(c.out, "store is empty")
@@ -472,28 +467,6 @@ func (c *cli) compact(args []string) error {
 			r.Commits, humanSize(r.Before), humanSize(r.After))
 	}
 	fmt.Fprintln(c.out, "The git host may take a while to reclaim the space of the old history.")
-	return nil
-}
-
-func (c *cli) migrate(args []string) error {
-	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
-	if err := c.parseFlags(fs, args); err != nil {
-		return err
-	}
-	if err := c.requireStore(); err != nil {
-		return err
-	}
-	fmt.Fprintln(c.err, "NOTE: after migrating, ccsync 0.1.x can no longer read this store —")
-	fmt.Fprintln(c.err, "      upgrade ccsync on every machine.")
-	pass, err := c.passphrase(false)
-	if err != nil {
-		return err
-	}
-	n, err := c.stores().Migrate(c.store, pass)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(c.out, "store is at format %d (%d session(s) converted).\n", store.Format, n)
 	return nil
 }
 

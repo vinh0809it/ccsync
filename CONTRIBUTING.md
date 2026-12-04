@@ -25,7 +25,7 @@ internal/gui            local web UI: HTTP API (server.go, handlers.go) and inde
 internal/app            operations shared by CLI and GUI: Stores (add, unlock,
                         forget), Client (push, pull, remove) — the fast-forward
                         rules and the store lock live here
-internal/store          an encrypted store: format, sessions, migration, the
+internal/store          an encrypted store: format, sessions, the
                         registry of stores, and its transports (git.go,
                         transport.go: synced folder), process lock
 internal/session        Claude Code's local storage: discovery, bundling,
@@ -55,5 +55,5 @@ directory of them is shared changes.
 - **Claude Code's formats are not ours.** Read transcripts defensively and
   rewrite only what is documented in the README.
 - **A change to the store format** needs a format bump in `store.Format`, a
-  migration path, and a CHANGELOG entry.
+  way for existing stores to keep working, and a CHANGELOG entry.
 - Add a test that fails without your fix.

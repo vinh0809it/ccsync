@@ -3,7 +3,6 @@
 // Store layout (format 2), the same for every kind of store:
 //
 //	ccsync.json                     plaintext marker {"format": 2}
-//	check.age                       known value encrypted with the passphrase
 //	key.age                         the store key, encrypted with the passphrase
 //	sessions/<session-id>/data.age  the session bundle, encrypted to the key
 //	                                (split into data.age.1, .2, ... past 45 MB)
@@ -41,14 +40,14 @@ const Format = 2
 
 const (
 	markerFile  = "ccsync.json"
-	checkFile   = "check.age" // kept in format 2 so ccsync 0.1.x never mistakes the store for an empty one
+	checkFile   = "check.age" // written by early stores; no longer read
 	keyFile     = "key.age"
 	sessionsDir = "sessions"
 )
 
 var (
-	// ErrNeedsMigration means the store still uses format 1.
-	ErrNeedsMigration = errors.New("the store uses format 1 — upgrade ccsync on every machine, then run: ccsync migrate")
+	// errFormat1 means the store was made by ccsync 0.1.
+	errFormat1 = errors.New("this store was made by ccsync 0.1, which this version can't read — set up a new store")
 	// ErrNothingToCommit means no session changed.
 	ErrNothingToCommit = errors.New("nothing new to push")
 	// ErrRemoteMoved means another machine pushed first.
@@ -164,17 +163,15 @@ func (s *Store) Init(location, passphrase string) error {
 	if err != nil {
 		return err
 	}
-	_, statErr := os.Stat(s.path(checkFile))
-	switch {
-	case format == 0 && os.IsNotExist(statErr):
+	if format == 0 {
+		// Format 1 had no marker, only a passphrase check file.
+		if _, err := os.Stat(s.path(checkFile)); err == nil {
+			return errFormat1
+		}
 		return s.create(passphrase)
-	case format <= 1:
-		// Format 1: verify only; Migrate upgrades it.
-		return s.verifyCheck(passphrase)
-	default:
-		_, err := s.Unlock(passphrase)
-		return err
 	}
+	_, err = s.Unlock(passphrase)
+	return err
 }
 
 // create initializes a brand-new store and publishes it.
@@ -192,29 +189,16 @@ func (s *Store) create(passphrase string) error {
 	return s.t.push(nil)
 }
 
-// writeKeyFiles writes the current-format marker, check file and wrapped key.
+// writeKeyFiles writes the current-format marker and the wrapped key.
 func (s *Store) writeKeyFiles(passphrase string, key *crypto.Key) error {
 	marker, _ := json.Marshal(map[string]int{"format": Format})
-	check, err := crypto.NewCheckBlob(passphrase)
-	if err != nil {
-		return err
-	}
 	wrapped, err := key.Wrap(passphrase)
 	if err != nil {
 		return err
 	}
 	return errors.Join(
 		writeAtomic(s.path(markerFile), append(marker, '\n')),
-		writeAtomic(s.path(checkFile), check),
 		writeAtomic(s.path(keyFile), wrapped))
-}
-
-func (s *Store) verifyCheck(passphrase string) error {
-	blob, err := os.ReadFile(s.path(checkFile))
-	if err != nil {
-		return err
-	}
-	return crypto.VerifyCheckBlob(passphrase, blob)
 }
 
 // Unlock verifies the passphrase and returns the store key. This is the
@@ -228,7 +212,7 @@ func (s *Store) Unlock(passphrase string) (*crypto.Key, error) {
 	case format == 0:
 		return nil, fmt.Errorf("no ccsync store found in %s — set the store up again", s.Dir)
 	case format == 1:
-		return nil, ErrNeedsMigration
+		return nil, errFormat1
 	case format > Format:
 		return nil, fmt.Errorf("the store uses format %d — upgrade ccsync", format)
 	}

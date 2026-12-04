@@ -39,7 +39,6 @@ var commands = []command{
 	{"rm", "<id>...", "delete sessions from the store", (*cli).rm},
 	{"compact", "--yes", "drop a git store's history to free space (old versions are lost)", (*cli).compact},
 	{"gui", "[--port N] [--no-open] [--browser]", "open the GUI (native window in desktop builds)", (*cli).gui},
-	{"migrate", "", "upgrade a store made by ccsync 0.1.x", (*cli).migrate},
 	{"version", "", "print the version", (*cli).version},
 }
 

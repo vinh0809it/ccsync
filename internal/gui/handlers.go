@@ -103,8 +103,6 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A format-1 store is not migrated here: migration locks out machines
-	// still on ccsync 0.1.x, so it is an explicit `ccsync migrate`.
 	client, err := s.stores.Unlock(req.Store, req.Passphrase)
 	if errors.Is(err, crypto.ErrWrongPassphrase) {
 		fail(w, http.StatusForbidden, err)

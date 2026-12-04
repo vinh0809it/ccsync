@@ -243,26 +243,6 @@ func (m Stores) Forget(name string) error {
 	return nil
 }
 
-// Migrate upgrades a store (the current one when name is empty) to the
-// current format (see store.Migrate).
-func (m Stores) Migrate(name, passphrase string) (int, error) {
-	reg, err := store.LoadRegistry()
-	if err != nil {
-		return 0, err
-	}
-	e, err := reg.Get(name)
-	if err != nil {
-		return 0, err
-	}
-	st := m.open(e)
-	unlock, err := st.Lock()
-	if err != nil {
-		return 0, err
-	}
-	defer unlock()
-	return st.Migrate(passphrase)
-}
-
 // expandHome turns a leading "~" into the home directory, as a shell would
 // (the GUI gets paths unexpanded).
 func expandHome(p string) string {

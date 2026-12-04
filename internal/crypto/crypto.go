@@ -3,8 +3,7 @@
 // A store has one random age X25519 key. The key itself is stored in the
 // repo encrypted with the passphrase (scrypt), so unlocking costs one slow
 // scrypt derivation; every session blob is then encrypted to the key, which
-// is fast. Store format 1 encrypted every blob with scrypt directly; the
-// passphrase functions remain for that format's check file and migration.
+// is fast.
 package crypto
 
 import (
@@ -16,10 +15,6 @@ import (
 
 	"filippo.io/age"
 )
-
-// checkPlaintext is a known value encrypted into check.age at store init,
-// used to verify the passphrase on other machines before doing anything.
-const checkPlaintext = "ccsync-check-v1"
 
 // Key is a store's unlocked encryption key.
 type Key struct {
@@ -142,19 +137,4 @@ func encrypt(r age.Recipient, plaintext []byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-func NewCheckBlob(passphrase string) ([]byte, error) {
-	return Encrypt(passphrase, []byte(checkPlaintext))
-}
-
-func VerifyCheckBlob(passphrase string, blob []byte) error {
-	got, err := Decrypt(passphrase, blob)
-	if err != nil {
-		return err
-	}
-	if string(got) != checkPlaintext {
-		return fmt.Errorf("passphrase check file is corrupt")
-	}
-	return nil
 }
