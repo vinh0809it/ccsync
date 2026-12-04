@@ -147,6 +147,23 @@ func TestStoreCommands(t *testing.T) {
 	}
 }
 
+// TestStoreRemember: a saved passphrase replaces the prompt (no
+// $CCSYNC_PASSPHRASE and no terminal here: without it, ls fails).
+func TestStoreRemember(t *testing.T) {
+	t.Setenv("CCSYNC_PASSPHRASE", "cli-test-pass")
+	testutil.NewMachine(t)
+	mustRun(t, "init", testutil.Remote(t), "--name", "work")
+	mustRun(t, "store", "remember")
+	t.Setenv("CCSYNC_PASSPHRASE", "")
+	if out := mustRun(t, "ls"); !strings.Contains(out, "store is empty") {
+		t.Fatalf("ls with the saved passphrase: %q", out)
+	}
+	mustRun(t, "store", "unremember", "work")
+	if code, _, errOut := run(t, "ls"); code == exitOK || !strings.Contains(errOut, "CCSYNC_PASSPHRASE") {
+		t.Fatalf("ls after unremember: %d %q", code, errOut)
+	}
+}
+
 func TestInitFolderStore(t *testing.T) {
 	t.Setenv("CCSYNC_PASSPHRASE", "cli-test-pass")
 	testutil.NewMachine(t)

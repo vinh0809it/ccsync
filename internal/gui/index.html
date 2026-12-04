@@ -243,6 +243,7 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
   .toolbar .grow { flex: 1; }
   .selall { display: inline-flex; align-items: center; gap: 8px; font-size: 13px;
     color: var(--muted); cursor: pointer; user-select: none; }
+  .selall.remember { margin-top: 12px; font-size: 13.5px; }
   .selall input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent);
     cursor: pointer; }
 
@@ -602,6 +603,8 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
         <input id="unlockPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doUnlock()">
         <button type="button" class="eye" onclick="togglePw(this)" aria-label="Show passphrase">Show</button>
       </div>
+      <label class="selall remember hidden" id="unlockRememberRow">
+        <input type="checkbox" id="unlockRemember"> Remember on this computer</label>
       <div id="unlockErr" class="alert hidden" role="alert"></div>
       <button class="btn block" id="unlockGo" onclick="doUnlock()">
         <span id="unlockSpin" class="spin hidden"></span><span id="unlockLbl">Unlock</span>
@@ -667,6 +670,8 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
           <input id="setupPass2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')doSetup()">
         </div>
       </div>
+      <label class="selall remember hidden" id="setupRememberRow">
+        <input type="checkbox" id="setupRemember" checked> Remember on this computer</label>
       <p class="note" style="margin-top:8px">There is no way to recover a forgotten passphrase — keep it in your password manager.</p>
       <div id="setupErr" class="alert hidden" role="alert"></div>
       <button class="btn block" id="setupGo" onclick="doSetup()">
@@ -1031,13 +1036,21 @@ function hideLock() {
   ['lock', 'setupBox', 'unlockBox'].forEach(id => document.getElementById(id).classList.add('hidden'));
 }
 
+let autoUnlocked = false; // the saved passphrase is tried once, at start
+
 async function boot() {
   try { state = await api('/api/state'); }
   catch (e) { toast(e.message, true); return; }
   document.getElementById('main').classList.add('hidden');
   hideLock();
+  const tryAuto = !autoUnlocked; // not after Switch store
+  autoUnlocked = true;
   if (!state.configured) showSetup(false);
-  else if (!state.unlocked) showUnlock();
+  else if (!state.unlocked) {
+    showUnlock();
+    const st = state.stores.find(x => x.name === pickedStore());
+    if (tryAuto && st && st.remembered) return doUnlock();
+  }
   else openMain();
 }
 
@@ -1059,6 +1072,8 @@ function showSetup(canGoBack) {
     ? 'New private repo, made with gh' : 'Needs the GitHub CLI (gh auth login)';
   document.querySelector(`input[name=kind][value=${state.github ? 'github' : 'git'}]`).checked = true;
   document.getElementById('setupBack').classList.toggle('hidden', !canGoBack);
+  document.getElementById('setupRememberRow').classList.toggle('hidden', !state.keychain);
+  document.getElementById('setupRemember').checked = true;
   document.getElementById('lock').classList.remove('hidden');
   document.getElementById('setupBox').classList.remove('hidden');
   setupKind();
@@ -1077,11 +1092,13 @@ function showUnlock() {
     </label>`).join('');
   box.querySelectorAll('input').forEach(r => r.addEventListener('change', () => {
     showUnlockAccount();
+    showRemember();
     lockError('unlockErr', '');
     document.getElementById('unlockPass').focus();
   }));
   document.getElementById('unlockPass').value = '';
   showUnlockAccount();
+  showRemember();
   lockError('unlockErr', '');
   document.getElementById('lock').classList.remove('hidden');
   document.getElementById('unlockBox').classList.remove('hidden');
@@ -1107,6 +1124,16 @@ function showUnlockAccount() {
   const show = !!st && isGitHub(st.location) && (state.accounts || []).length > 0;
   document.getElementById('unlockAcctRow').classList.toggle('hidden', !show);
   if (show) accountOptions(document.getElementById('unlockAccount'), st.account || '');
+}
+
+// showRemember reflects whether the picked store's passphrase is saved:
+// then the passphrase may be left empty.
+function showRemember() {
+  const st = state.stores.find(x => x.name === pickedStore());
+  const saved = !!st && st.remembered;
+  document.getElementById('unlockRememberRow').classList.toggle('hidden', !state.keychain && !saved);
+  document.getElementById('unlockRemember').checked = saved;
+  document.getElementById('unlockPass').placeholder = saved ? 'Saved on this computer' : '';
 }
 
 function pickedStore() {
@@ -1144,29 +1171,37 @@ async function doSetup() {
   if (missing) return lockError('setupErr', missing);
   if (p1 !== p2) return lockError('setupErr', 'The passphrases don’t match.');
   lockError('setupErr', '');
-  const req = { name, passphrase: p1, kind: kind === 'folder' ? 'folder' : 'git' };
+  const req = { name, passphrase: p1, kind: kind === 'folder' ? 'folder' : 'git',
+    remember: state.keychain && document.getElementById('setupRemember').checked };
   if (!document.getElementById('setupAcctRow').classList.contains('hidden'))
     req.account = document.getElementById('setupAccount').value;
   if (kind === 'github') req.createGitHub = where; else req.location = where;
   busy('setupGo', 'setupSpin', true, 'setupLbl', kind === 'folder' ? 'Setting up…' : 'Setting up — this can take a moment…', 'Set up store');
   try {
-    await api('/api/setup', req);
+    const r = await api('/api/setup', req);
+    if (r && r.warning) toast(r.warning, true);
     await boot();
   } catch (e) { lockError('setupErr', e.message); }
   busy('setupGo', 'setupSpin', false, 'setupLbl', '', 'Set up store');
 }
 
 async function doUnlock() {
-  if (!document.getElementById('unlockPass').value) return lockError('unlockErr', 'Enter the passphrase.');
+  const st = state.stores.find(x => x.name === pickedStore());
+  const pass = document.getElementById('unlockPass').value;
+  if (!pass && !(st && st.remembered)) return lockError('unlockErr', 'Enter the passphrase.');
   lockError('unlockErr', '');
   busy('unlockGo', 'unlockSpin', true, 'unlockLbl', 'Unlocking…', 'Unlock');
   try {
-    const req = { store: pickedStore(), passphrase: document.getElementById('unlockPass').value };
+    const req = { store: pickedStore(), passphrase: pass };
     if (!document.getElementById('unlockAcctRow').classList.contains('hidden'))
       req.account = document.getElementById('unlockAccount').value;
-    await api('/api/unlock', req);
+    if (!document.getElementById('unlockRememberRow').classList.contains('hidden'))
+      req.remember = document.getElementById('unlockRemember').checked;
+    const r = await api('/api/unlock', req);
+    if (r && r.warning) toast(r.warning, true);
     await boot();
   } catch (e) {
+    try { state = await api('/api/state'); showRemember(); } catch {} // a stale saved one is gone
     lockError('unlockErr', e.message);
     document.getElementById('unlockPass').select();
   }

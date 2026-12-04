@@ -108,6 +108,33 @@ func (c *cli) storeCmd(args []string) error {
 		}
 		fmt.Fprintf(c.out, "Using store %q.\n", args[1])
 		return nil
+	case args[0] == "remember" && len(args) <= 2:
+		name := ""
+		if len(args) == 2 {
+			name = args[1]
+		}
+		pass, err := c.passphrase(false)
+		if err != nil {
+			return err
+		}
+		if _, err := c.stores().Unlock(name, pass); err != nil { // check it first
+			return err
+		}
+		if err := c.stores().Remember(name, pass, true); err != nil {
+			return err
+		}
+		fmt.Fprintln(c.out, "Passphrase saved in the system keychain; commands and the GUI no longer ask for it.")
+		return nil
+	case args[0] == "unremember" && len(args) <= 2:
+		name := ""
+		if len(args) == 2 {
+			name = args[1]
+		}
+		if err := c.stores().Remember(name, "", false); err != nil {
+			return err
+		}
+		fmt.Fprintln(c.out, "The passphrase is no longer saved on this computer.")
+		return nil
 	case args[0] == "forget" && len(args) == 2:
 		if err := c.stores().Forget(args[1]); err != nil {
 			return err

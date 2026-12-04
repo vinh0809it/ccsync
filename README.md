@@ -91,7 +91,9 @@ Code — are listed; the rest still go through.
 Sessions written to in the last 30 seconds are skipped — Claude Code may
 still be writing them (`--include-active` pushes them anyway).
 `--project <dir>` targets a project other than the current directory. The
-passphrase is prompted, or read from `$CCSYNC_PASSPHRASE` for scripting.
+passphrase is prompted, or read from `$CCSYNC_PASSPHRASE` for scripting;
+`ccsync store remember` saves it in the system keychain (see
+[below](#saving-the-passphrase)).
 `CCSYNC_CONFIG_DIR` / `CCSYNC_DATA_DIR` override where the list of stores and
 their local data live (`~/.config/ccsync`, `~/.local/share/ccsync`);
 `CLAUDE_CONFIG_DIR` is honoured like Claude Code does.
@@ -209,6 +211,16 @@ ccsync store forget work        # remove a store from this machine
 In the GUI, the start screen lets you pick a store or add another, and
 **Switch store** in the header goes back to it.
 
+### Saving the passphrase
+
+Tick **Remember on this computer** when adding or unlocking a store in the
+GUI, or run `ccsync store remember [NAME]`: the passphrase goes into the
+system keychain (macOS Keychain, Windows Credential Manager, or the Secret
+Service — GNOME Keyring, KWallet — on Linux). The GUI then opens that store
+by itself at start, and commands stop asking. Untick it, or run `ccsync
+store unremember [NAME]`, to delete it; forgetting the store deletes it
+too. A machine without a keychain (no desktop session) just keeps asking.
+
 **Forgotten passphrase:** there is no recovery — that is what end-to-end
 encryption means. Forget the store on this machine (`ccsync store forget`,
 or **Forgot the passphrase?** in the GUI), set up a new store, and push
@@ -227,6 +239,8 @@ unreadable.
 - **What someone with access to the store sees:** session UUIDs, blob
   sizes, and when you sync. Commit messages carry no titles or hostnames.
   Keep stores private anyway.
+- **A saved passphrase** is as safe as your login: anything running as
+  you can ask the keychain for it. Don't save it on a shared account.
 - **Changing the passphrase does not revoke it:** old versions of the key
   file stay in git history (or your sync service's). If a passphrase leaks,
   start a new store.
@@ -322,7 +336,7 @@ over HTTP.
 - [x] Several stores per machine; git repos and synced folders
 - [ ] Push automatically when a Claude Code session ends (a `SessionEnd` hook)
 - [ ] `ccsync history` / `restore` for versions kept in a git store
-- [ ] OS keychain caching of the passphrase
+- [x] OS keychain caching of the passphrase
 - [ ] Signed/notarized macOS and Windows builds; Homebrew and Scoop
 
 ## Contributing

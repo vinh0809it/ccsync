@@ -9,6 +9,7 @@ import (
 	"github.com/vinh0809it/ccsync/internal/app"
 	"github.com/vinh0809it/ccsync/internal/crypto"
 	"github.com/vinh0809it/ccsync/internal/github"
+	"github.com/vinh0809it/ccsync/internal/keychain"
 	"github.com/vinh0809it/ccsync/internal/session"
 	"github.com/vinh0809it/ccsync/internal/store"
 )
@@ -25,13 +26,15 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Location string `json:"location"` // repo URL or folder
 		Link     string `json:"link"`     // web page or folder to open, if any
 		Account  string `json:"account"`  // GitHub account git uses; empty: git's own login
+		// Remembered: its passphrase is saved in the system keychain.
+		Remembered bool `json:"remembered"`
 	}
 	info := func(e store.Entry) storeInfo {
 		kind := string(e.Kind)
 		if kind == "" {
 			kind = string(store.KindGit)
 		}
-		return storeInfo{e.Name, kind, e.Location(), storeLink(e), e.Account}
+		return storeInfo{e.Name, kind, e.Location(), storeLink(e), e.Account, s.stores.Remembered(e)}
 	}
 	stores := make([]storeInfo, 0, len(reg.Stores))
 	for _, e := range reg.Stores {
@@ -44,6 +47,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"unlocked":   s.client != nil,
 		"github":     s.github, // gh is logged in: offer to create a private repo
 		"accounts":   github.Accounts(),
+		"keychain":   keychain.Available(), // passphrases can be saved
 	}
 	if s.client != nil {
 		state["store"] = info(s.client.Entry)
@@ -60,6 +64,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		AllowPublic  bool   `json:"allowPublic"`
 		Account      string `json:"account"` // GitHub account for git; empty: git's own login
 		Passphrase   string `json:"passphrase"`
+		Remember     bool   `json:"remember"` // save the passphrase in the system keychain
 	}
 	if err := decode(r, &req); err != nil || req.Name == "" || req.Passphrase == "" ||
 		(req.Location == "" && req.CreateGitHub == "") {
@@ -75,17 +80,24 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setClient(client)
-	ok(w, nil)
+	var warning string
+	if req.Remember {
+		if err := s.stores.Remember(client.Entry.Name, req.Passphrase, true); err != nil {
+			warning = err.Error() // the store is set up all the same
+		}
+	}
+	ok(w, map[string]string{"warning": warning})
 }
 
 func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Store      string  `json:"store"` // empty: the current one
-		Passphrase string  `json:"passphrase"`
-		Account    *string `json:"account"` // set: the GitHub account to use from now on
+		Store      string  `json:"store"`      // empty: the current one
+		Passphrase string  `json:"passphrase"` // empty: the one saved in the system keychain
+		Account    *string `json:"account"`    // set: the GitHub account to use from now on
+		Remember   *bool   `json:"remember"`   // set: save the passphrase, or delete a saved one
 	}
-	if err := decode(r, &req); err != nil || req.Passphrase == "" {
-		fail(w, http.StatusBadRequest, fmt.Errorf("passphrase is required"))
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	if req.Account != nil {
@@ -103,8 +115,14 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	client, err := s.stores.Unlock(req.Store, req.Passphrase)
-	if errors.Is(err, crypto.ErrWrongPassphrase) {
+	var client *app.Client
+	var err error
+	if req.Passphrase == "" {
+		client, err = s.stores.UnlockSaved(req.Store)
+	} else {
+		client, err = s.stores.Unlock(req.Store, req.Passphrase)
+	}
+	if errors.Is(err, crypto.ErrWrongPassphrase) || errors.Is(err, app.ErrNoSavedPassphrase) {
 		fail(w, http.StatusForbidden, err)
 		return
 	}
@@ -113,7 +131,13 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setClient(client)
-	ok(w, nil)
+	var warning string
+	if req.Remember != nil && (req.Passphrase != "" || !*req.Remember) {
+		if err := s.stores.Remember(client.Entry.Name, req.Passphrase, *req.Remember); err != nil {
+			warning = err.Error() // unlocked all the same
+		}
+	}
+	ok(w, map[string]string{"warning": warning})
 }
 
 // handleLock forgets the unlocked key, e.g. to switch stores.

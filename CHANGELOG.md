@@ -91,6 +91,11 @@ one); `ccsync migrate` and 0.1's single-store config are gone.
 - The GUI API accepts only the intended HTTP method per endpoint.
 
 ### Added
+- Remember a store's passphrase in the system keychain (macOS Keychain,
+  Windows Credential Manager, Secret Service on Linux): a checkbox when
+  adding or unlocking a store in the GUI, or `ccsync store remember` /
+  `unremember`. The GUI then opens the store at start without asking, and
+  commands stop prompting.
 - Ticking a session in one GUI list points at the same session in the
   other: it is scrolled into view and outlined, switching the local list
   to All projects when it is in another project. A toast says when the
