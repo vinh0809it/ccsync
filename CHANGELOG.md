@@ -91,6 +91,10 @@
 - The GUI API accepts only the intended HTTP method per endpoint.
 
 ### Added
+- Ticking a session in one GUI list points at the same session in the
+  other: it is scrolled into view and outlined, switching the local list
+  to All projects when it is in another project. A toast says when the
+  other side has no copy, or when a search or filter hides it.
 - Pick the GitHub account a store uses, among those the GitHub CLI is
   logged in to: when setting it up (GUI, or `init --account`) and when
   unlocking it. git then signs in to github.com as that account (its

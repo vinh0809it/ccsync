@@ -256,6 +256,12 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
   .row:hover { background: var(--card2); }
   .row.on { background: var(--accent-soft);
     border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  /* The other side's copy of the session last clicked */
+  .row.linked { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .row.linked.flash { animation: linkflash 1.4s ease-out; }
+  @keyframes linkflash {
+    0%, 35% { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+  }
   .row .box {
     width: 20px; height: 20px; border-radius: 6px; flex: none; position: relative;
     border: 2px solid var(--faint); background: var(--card2); transition: .12s;
@@ -1420,7 +1426,7 @@ function renderLocal() {
     list.innerHTML = '<div class="empty">No sessions match your search.</div>';
   } else {
     list.innerHTML = rows.map(s => `
-      <div class="row pickrow${selected.has(s.ID) ? ' on' : ''}" data-id="${esc(s.ID)}" ${s.Active ? 'data-active="1"' : ''}>
+      <div class="row pickrow${selected.has(s.ID) ? ' on' : ''}${isLinked('local', s.ID) ? ' linked' : ''}" data-id="${esc(s.ID)}" ${s.Active ? 'data-active="1"' : ''}>
         <div class="box"></div>
         <div class="main">
           <div class="ttl"><span class="name" title="${esc(s.Title)}">${esc(s.Title) || '<span class="muted">(untitled)</span>'}</span>
@@ -1440,6 +1446,7 @@ function renderLocal() {
       if (selected.has(id)) selected.delete(id); else selected.add(id);
       r.classList.toggle('on', selected.has(id));
       syncSelUI();
+      locate('local', id, selected.has(id));
     }));
   }
   syncSelUI();
@@ -1582,7 +1589,7 @@ function renderStore() {
     return syncStoreSel();
   }
   list.innerHTML = metas.map(m => `
-    <div class="row store pickrow${storeSelected.has(m.session_id) ? ' on' : ''}${removing.has(m.session_id) ? ' removing' : ''}" data-id="${esc(m.session_id)}">
+    <div class="row store pickrow${storeSelected.has(m.session_id) ? ' on' : ''}${removing.has(m.session_id) ? ' removing' : ''}${isLinked('store', m.session_id) ? ' linked' : ''}" data-id="${esc(m.session_id)}">
       <div class="box"></div>
       <div class="main">
         <div class="ttl"><span class="name" title="${esc(m.title)}">${esc(m.title) || '<span class="muted">(untitled)</span>'}</span>${
@@ -1606,9 +1613,57 @@ function renderStore() {
       if (storeSelected.has(m.session_id)) storeSelected.delete(m.session_id); else storeSelected.add(m.session_id);
       row.classList.toggle('on', storeSelected.has(m.session_id));
       syncStoreSel();
+      locate('store', m.session_id, storeSelected.has(m.session_id));
     });
   });
   syncStoreSel();
+}
+
+// ----- The same session on the other side -----
+
+// linked is the row, on the other side, matching the session last ticked:
+// {side: 'local' | 'store', id}, or null.
+let linked = null;
+const isLinked = (side, id) => linked !== null && linked.side === side && linked.id === id;
+
+function listOf(side) { return document.getElementById(side === 'local' ? 'localList' : 'storeList'); }
+function rowOf(side, id) { return listOf(side).querySelector(`.pickrow[data-id="${CSS.escape(id)}"]`); }
+
+function setLinked(next) {
+  if (linked) rowOf(linked.side, linked.id)?.classList.remove('linked', 'flash');
+  linked = next;
+  if (!linked) return;
+  const row = rowOf(linked.side, linked.id);
+  if (!row) return;
+  row.classList.remove('flash');
+  void row.offsetWidth; // restart the flash
+  row.classList.add('linked', 'flash');
+  row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// locate points at the other side's copy of a session ticked on one side,
+// or says why there is none in view. Unticking it lets go.
+async function locate(from, id, ticked) {
+  const side = from === 'local' ? 'store' : 'local';
+  if (!ticked) { if (isLinked(side, id)) setLinked(null); return; }
+  if (side === 'store') {
+    if (!storeLoaded) return setLinked(null);
+    if (!storeIds.has(id)) { setLinked(null); return toast('Not in the store'); }
+    if (!rowOf('store', id)) { setLinked(null); return toast('In the store, but hidden by the search or the “Not here” filter'); }
+    return setLinked({ side, id });
+  }
+  if (rowOf('local', id)) return setLinked({ side, id });
+  setLinked(null);
+  if (localRows.some(s => s.ID === id)) return toast('On this machine, but hidden by the search');
+  if (!statusOk) return; // can't tell yet whether it's here
+  if (missingHere(id)) return toast('Not on this machine');
+  // Here, in another project: show every project, then point at it.
+  const sel = document.getElementById('projectSel');
+  if (allProjectsMode() || ![...sel.options].some(o => o.value === '*')) return toast('On this machine, but not in this list');
+  sel.value = '*';
+  await loadLocal();
+  if (!storeSelected.has(id)) return; // unticked meanwhile
+  if (rowOf('local', id)) { setLinked({ side, id }); toast('Switched to All projects to show it'); }
 }
 
 // ----- Pull several sessions -----
