@@ -237,6 +237,37 @@ func TestUnlockRejectsWrongPassphrase(t *testing.T) {
 	e.call(t, "GET", "/api/store", nil, true)
 }
 
+// TestRememberedPassphrase: a store set up with "Remember" unlocks with no
+// passphrase until that is turned off.
+func TestRememberedPassphrase(t *testing.T) {
+	e := setup(t)
+	e.start(t)
+	e.call(t, "POST", "/api/setup", map[string]any{"name": "test", "location": e.remote, "passphrase": pass, "remember": true}, true)
+	remembered := func() bool {
+		var state struct{ Stores []struct{ Remembered bool } }
+		json.Unmarshal(e.call(t, "GET", "/api/state", nil, true), &state)
+		return len(state.Stores) == 1 && state.Stores[0].Remembered
+	}
+	if !remembered() {
+		t.Fatal("not remembered after setup")
+	}
+	e.start(t)
+	e.call(t, "POST", "/api/unlock", map[string]any{}, true)
+	e.call(t, "GET", "/api/store", nil, true)
+
+	e.start(t) // unlock with the saved one, and stop saving it
+	e.call(t, "POST", "/api/unlock", map[string]any{"remember": false}, true)
+	if remembered() {
+		t.Fatal("still remembered after turning it off")
+	}
+	e.start(t)
+	e.call(t, "POST", "/api/unlock", map[string]any{}, false)
+	e.call(t, "POST", "/api/unlock", map[string]any{"passphrase": pass, "remember": true}, true)
+	if !remembered() {
+		t.Fatal("not remembered after unlocking with Remember")
+	}
+}
+
 // TestStoresFlow: add two stores, switch between them, forget one.
 func TestStoresFlow(t *testing.T) {
 	e := setup(t)

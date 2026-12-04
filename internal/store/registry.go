@@ -92,8 +92,6 @@ func DefaultDir(name string) (string, error) {
 }
 
 // LoadRegistry reads the registry; a machine with none has an empty one.
-// The single-store file of ccsync 0.1 ({"repo_url": ...}) is read as one
-// store named "default" at its old clone location.
 func LoadRegistry() (*Registry, error) {
 	p, err := registryPath()
 	if err != nil {
@@ -106,23 +104,11 @@ func LoadRegistry() (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		Registry
-		LegacyRepoURL string `json:"repo_url"`
-	}
+	var r Registry
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, fmt.Errorf("%s is corrupt: %w", p, err)
 	}
-	if r.LegacyRepoURL != "" && len(r.Stores) == 0 {
-		d, err := dataDir()
-		if err != nil {
-			return nil, err
-		}
-		return &Registry{Current: "default", Stores: []Entry{{
-			Name: "default", Kind: KindGit, RepoURL: r.LegacyRepoURL, Dir: filepath.Join(d, "store"),
-		}}}, nil
-	}
-	return &r.Registry, nil
+	return &r, nil
 }
 
 // Save writes the registry.

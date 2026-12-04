@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/vinh0809it/ccsync/internal/crypto"
-	"github.com/vinh0809it/ccsync/internal/session"
 	"github.com/vinh0809it/ccsync/internal/testutil"
 )
 
@@ -308,65 +306,25 @@ func TestInitRecoversFromFailedFirstPush(t *testing.T) {
 	publish(t, st)
 }
 
-// legacyStore pushes a format-1 store (as ccsync 0.1.x wrote it) holding
-// one session, or none when id is empty.
-func legacyStore(t *testing.T, remote, id, transcript string) {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "legacy")
+// TestFormat1StoreIsRefused: a store made by ccsync 0.1 is reported as
+// such, never mistaken for an empty one and overwritten.
+func TestFormat1StoreIsRefused(t *testing.T) {
+	remote := testutil.Remote(t)
+	dir := filepath.Join(t.TempDir(), "old")
 	testutil.Git(t, "", "clone", "--quiet", remote, dir)
-	check, _ := crypto.NewCheckBlob(pass)
-	meta, _ := crypto.Encrypt(pass, []byte(`{"session_id":"`+id+`","title":"old","original_cwd":"/home/alice/webapp"}`))
-	data, _ := crypto.Encrypt(pass, []byte(transcript))
-	files := map[string][]byte{
-		markerFile: []byte(`{"format":1}` + "\n"),
-		checkFile:  check,
-	}
-	if id != "" {
-		files[filepath.Join(sessionsDir, id, "meta.age")] = meta
-		files[filepath.Join(sessionsDir, id, "data.age")] = data
-	}
-	for name, content := range files {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
-		os.WriteFile(filepath.Join(dir, name), content, 0o644)
-	}
+	check, _ := crypto.Encrypt(pass, []byte("ccsync-check-v1"))
+	os.WriteFile(filepath.Join(dir, markerFile), []byte(`{"format":1}`+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, checkFile), check, 0o644)
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1")
 	testutil.Git(t, dir, "push", "-q", "-u", "origin", "HEAD")
-}
 
-func TestMigrateFromFormat1(t *testing.T) {
-	remote := testutil.Remote(t)
-	id := "99999999-aaaa-bbbb-cccc-000000000001"
-	legacyStore(t, remote, id, "raw transcript")
-
-	// A new machine can join a format-1 store, but must migrate to use it.
 	st := machine(t)
-	if err := st.Init(remote, pass); err != nil {
+	if err := st.Init(remote, pass); !errors.Is(err, errFormat1) {
 		t.Fatalf("init on a format-1 store: %v", err)
 	}
-	if _, err := st.Unlock(pass); err != ErrNeedsMigration {
-		t.Fatalf("want ErrNeedsMigration, got %v", err)
-	}
-	if _, err := st.Migrate("wrong"); err == nil {
-		t.Fatal("migrate accepted a wrong passphrase")
-	}
-	if n, err := st.Migrate(pass); err != nil || n != 1 {
-		t.Fatalf("migrate: n=%d err=%v", n, err)
-	}
-	if n, err := st.Migrate(pass); err != nil || n != 0 {
-		t.Fatalf("second migrate should be a no-op: n=%d err=%v", n, err)
-	}
-
-	other := machine(t)
-	key := open(t, other, remote)
-	m, err := other.Find(key, "99999999")
-	if err != nil || m.Title != "old" || m.ContentHash == "" {
-		t.Fatalf("migrated meta: %+v %v", m, err)
-	}
-	data, _ := payload(t, other, key, id)
-	c, err := session.Unpack(bytes.NewReader(data))
-	if err != nil || string(c.Transcript) != "raw transcript" {
-		t.Fatalf("migrated bundle: %+v %v", c, err)
+	if files := testutil.RemoteFiles(t, remote); strings.Contains(files, keyFile) {
+		t.Fatalf("a format-1 store was overwritten:\n%s", files)
 	}
 }
 
@@ -388,21 +346,6 @@ func TestInitAdoptsRepoWithReadme(t *testing.T) {
 	files := testutil.RemoteFiles(t, remote)
 	if !strings.Contains(files, "README.md") || !strings.Contains(files, markerFile) {
 		t.Fatalf("remote files:\n%s", files)
-	}
-}
-
-func TestMigrateEmptyFormat1Store(t *testing.T) {
-	remote := testutil.Remote(t)
-	legacyStore(t, remote, "", "")
-	st := machine(t)
-	if err := st.Init(remote, pass); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := st.Migrate(pass); err != nil || n != 0 {
-		t.Fatalf("migrate: n=%d err=%v", n, err)
-	}
-	if _, err := st.Unlock(pass); err != nil {
-		t.Fatalf("unlock after migrating an empty store: %v", err)
 	}
 }
 

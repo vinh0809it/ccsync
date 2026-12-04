@@ -156,7 +156,7 @@ func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResu
 			return err
 		}
 		for _, id := range unreadable {
-			res.Failed = append(res.Failed, PullFailure{ID: id, Err: fmt.Errorf("can't be read (pushed by an outdated ccsync? run: ccsync migrate)")})
+			res.Failed = append(res.Failed, PullFailure{ID: id, Err: fmt.Errorf("can't be read (pushed by an incompatible ccsync?)")})
 		}
 		// One download for all of them, not one per session.
 		c.progress("Downloading", 0, 0)

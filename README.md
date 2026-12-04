@@ -42,6 +42,11 @@ ccsync init --folder ~/Dropbox/claude-sessions  # or a synced folder, no git
   created private, and git uses your `gh` login (`gh auth setup-git`, which
   `gh auth login` offers) — no SSH keys. ccsync never sees or stores
   credentials.
+- **Several GitHub accounts?** If `gh` is logged in to more than one, pick
+  the one a store uses with `--account USER` (or in the GUI, when adding
+  or unlocking the store). git then signs in to github.com as that account
+  for this store only; the token comes from `gh` each time and is never
+  written to disk.
 - **Store repos must be private.** ccsync refuses a public GitHub repo
   (`--allow-public` overrides): your sessions are encrypted, but a public
   repo still shows when and how much you sync.
@@ -51,6 +56,11 @@ ccsync init --folder ~/Dropbox/claude-sessions  # or a synced folder, no git
 
 The store gets a name on this machine, from the repo or folder name unless
 you pass `--name`; see [several stores](#several-stores-and-a-forgotten-passphrase).
+
+Setting up a git store downloads only its metadata (titles, projects,
+dates, a preview of the last messages — all encrypted), not the sessions
+themselves, so it takes seconds however big the store is. A session is
+downloaded when you pull it.
 
 ## Usage
 
@@ -81,7 +91,9 @@ Code — are listed; the rest still go through.
 Sessions written to in the last 30 seconds are skipped — Claude Code may
 still be writing them (`--include-active` pushes them anyway).
 `--project <dir>` targets a project other than the current directory. The
-passphrase is prompted, or read from `$CCSYNC_PASSPHRASE` for scripting.
+passphrase is prompted, or read from `$CCSYNC_PASSPHRASE` for scripting;
+`ccsync store remember` saves it in the system keychain (see
+[below](#saving-the-passphrase)).
 `CCSYNC_CONFIG_DIR` / `CCSYNC_DATA_DIR` override where the list of stores and
 their local data live (`~/.config/ccsync`, `~/.local/share/ccsync`);
 `CLAUDE_CONFIG_DIR` is honoured like Claude Code does.
@@ -92,6 +104,17 @@ their local data live (`~/.config/ccsync`, `~/.local/share/ccsync`);
 ccsync                     # same as `ccsync gui`
 ccsync gui --port 8931 --no-open
 ```
+
+![ccsync GUI: this machine's sessions on the left, the store's on the right](assets/screenshot.png)
+
+The left list is this machine's sessions, by project or all projects; the
+right one is the store. Each local session shows how it relates to the
+store copy — **Synced**, **Ahead** (push it), **Behind** (pull it),
+**Diverged**, or **New** (not pushed yet) — and store sessions this
+machine lacks are marked **Not here** (click the count to show only
+those). The ⓘ button shows a session's details and its last messages,
+read from the encrypted metadata without downloading the session. Ticking
+a session scrolls the other list to its copy, or says there is none.
 
 Moving every session to another machine takes two clicks on each side:
 
@@ -188,6 +211,16 @@ ccsync store forget work        # remove a store from this machine
 In the GUI, the start screen lets you pick a store or add another, and
 **Switch store** in the header goes back to it.
 
+### Saving the passphrase
+
+Tick **Remember on this computer** when adding or unlocking a store in the
+GUI, or run `ccsync store remember [NAME]`: the passphrase goes into the
+system keychain (macOS Keychain, Windows Credential Manager, or the Secret
+Service — GNOME Keyring, KWallet — on Linux). The GUI then opens that store
+by itself at start, and commands stop asking. Untick it, or run `ccsync
+store unremember [NAME]`, to delete it; forgetting the store deletes it
+too. A machine without a keychain (no desktop session) just keeps asking.
+
 **Forgotten passphrase:** there is no recovery — that is what end-to-end
 encryption means. Forget the store on this machine (`ccsync store forget`,
 or **Forgot the passphrase?** in the GUI), set up a new store, and push
@@ -206,6 +239,8 @@ unreadable.
 - **What someone with access to the store sees:** session UUIDs, blob
   sizes, and when you sync. Commit messages carry no titles or hostnames.
   Keep stores private anyway.
+- **A saved passphrase** is as safe as your login: anything running as
+  you can ask the keychain for it. Don't save it on a shared account.
 - **Changing the passphrase does not revoke it:** old versions of the key
   file stay in git history (or your sync service's). If a passphrase leaks,
   start a new store.
@@ -218,21 +253,6 @@ unreadable.
   one-time code that the page trades for it. The unlocked key is held in
   memory and never written to disk.
 - **Credentials** are never read or stored: ccsync runs your `git` and `gh`.
-
-## Upgrading from 0.1.x
-
-0.2 uses store format 2 (the store key, companion directories, compression).
-
-1. Upgrade ccsync on **every** machine first — 0.1.x can't read a migrated
-   store.
-2. On one machine run `ccsync migrate` (one-time; ~1.5 s per session).
-3. Re-push from the machine where each session lives to add its subagents
-   and tool results (sessions migrated from 0.1.x only contain the
-   transcript).
-
-A machine set up by 0.1 keeps working: its store shows up as `default`. If
-a 0.1.x machine pushes after the migration, `ccsync ls` warns about the
-entries it can't read; running `ccsync migrate` again converts them.
 
 ## Caveats
 
@@ -261,7 +281,6 @@ entries it can't read; running `ccsync migrate` again converts them.
 
 ```
 ccsync.json                      plaintext marker {"format": 2}
-check.age                        known value, passphrase-encrypted (compatibility)
 key.age                          store key, passphrase-encrypted
 sessions/<uuid>/data.age         encrypted bundle (transcript + companion dir);
                                  past 45 MB continued in data.age.1, data.age.2, ...
@@ -269,7 +288,9 @@ sessions/<uuid>/meta.age         encrypted metadata (title, original cwd, host, 
 ```
 
 The same files live in a git repo or a synced folder. A git store's local
-clone is a cache: every command resets it to the remote first, so a failed
+clone is a cache, and a partial one: it checks out everything but the
+`data.age*` bundles, which git downloads when a session is pulled. It is
+also disposable: every command resets it to the remote first, so a failed
 or interrupted run can't leave it stuck, and a push that loses a race to
 another machine is retried automatically. Every file is written atomically.
 
@@ -304,7 +325,7 @@ go test ./...
 They run against real bare git remotes and folders in temp dirs, simulating
 several machines: two-machine round trips through git and through a synced
 folder, fast-forward rules, push failures and races, dirty-clone recovery,
-process locking, migration from format 1, path relocation, bundle
+process locking, path relocation, bundle
 validation, a "nothing readable in the store" leak check, and the GUI API
 over HTTP.
 
@@ -315,7 +336,7 @@ over HTTP.
 - [x] Several stores per machine; git repos and synced folders
 - [ ] Push automatically when a Claude Code session ends (a `SessionEnd` hook)
 - [ ] `ccsync history` / `restore` for versions kept in a git store
-- [ ] OS keychain caching of the passphrase
+- [x] OS keychain caching of the passphrase
 - [ ] Signed/notarized macOS and Windows builds; Homebrew and Scoop
 
 ## Contributing

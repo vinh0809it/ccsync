@@ -52,21 +52,6 @@ func TestRegistry(t *testing.T) {
 	}
 }
 
-// TestLegacyConfig: a machine set up by ccsync 0.1 keeps working.
-func TestLegacyConfig(t *testing.T) {
-	m := testutil.NewMachine(t)
-	os.MkdirAll(m.Config, 0o700)
-	os.WriteFile(filepath.Join(m.Config, "config.json"), []byte(`{"repo_url":"git@x:me/s.git"}`), 0o600)
-	reg, err := LoadRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := reg.Get("")
-	if err != nil || e.Name != "default" || e.RepoURL != "git@x:me/s.git" || e.Dir != filepath.Join(m.Data, "store") {
-		t.Fatalf("legacy entry = %+v %v", e, err)
-	}
-}
-
 // TestDeleteOnlyRemovesClones: forgetting a store must never delete a
 // directory that isn't its clone.
 func TestForgetOnlyRemovesClones(t *testing.T) {

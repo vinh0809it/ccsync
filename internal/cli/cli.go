@@ -31,7 +31,7 @@ type command struct {
 // commands is the command table; usage is generated from it.
 var commands = []command{
 	{"init", "<repo-url> | --github NAME | --folder DIR  [--name NAME] [--account GITHUB-USER]", "set up a store on this machine (created if empty)", (*cli).init},
-	{"store", "list | use NAME | forget NAME", "manage this machine's stores", (*cli).storeCmd},
+	{"store", "list | use NAME | forget NAME | remember [NAME] | unremember [NAME]", "manage this machine's stores; remember saves the passphrase in the system keychain", (*cli).storeCmd},
 	{"sessions", "[--project DIR]", "list local sessions of a project", (*cli).sessions},
 	{"push", "<ids...> | --all | --all-projects [--force] [--include-active] [--project DIR]", "encrypt and push sessions to the store", (*cli).push},
 	{"ls", "", "list sessions in the store", (*cli).ls},
@@ -39,7 +39,6 @@ var commands = []command{
 	{"rm", "<id>...", "delete sessions from the store", (*cli).rm},
 	{"compact", "--yes", "drop a git store's history to free space (old versions are lost)", (*cli).compact},
 	{"gui", "[--port N] [--no-open] [--browser]", "open the GUI (native window in desktop builds)", (*cli).gui},
-	{"migrate", "", "upgrade a store made by ccsync 0.1.x", (*cli).migrate},
 	{"version", "", "print the version", (*cli).version},
 }
 

@@ -1,9 +1,9 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-04
 
-**Store format 2.** Run `ccsync migrate` once after upgrading every machine
-(ccsync 0.1.x can't read a migrated store).
+**Store format 2.** Stores made by ccsync 0.1 can't be read (set up a new
+one); `ccsync migrate` and 0.1's single-store config are gone.
 
 ### Fixed
 - The GUI and a CLI command running at once could corrupt a store's clone;
@@ -91,6 +91,15 @@
 - The GUI API accepts only the intended HTTP method per endpoint.
 
 ### Added
+- Remember a store's passphrase in the system keychain (macOS Keychain,
+  Windows Credential Manager, Secret Service on Linux): a checkbox when
+  adding or unlocking a store in the GUI, or `ccsync store remember` /
+  `unremember`. The GUI then opens the store at start without asking, and
+  commands stop prompting.
+- Ticking a session in one GUI list points at the same session in the
+  other: it is scrolled into view and outlined, switching the local list
+  to All projects when it is in another project. A toast says when the
+  other side has no copy, or when a search or filter hides it.
 - Pick the GitHub account a store uses, among those the GitHub CLI is
   logged in to: when setting it up (GUI, or `init --account`) and when
   unlocking it. git then signs in to github.com as that account (its
@@ -133,8 +142,7 @@
   `init --name`, `store list|use|forget`, `--store NAME` (or
   `$CCSYNC_STORE`); the GUI picks, adds and switches stores. `store forget`
   (GUI: "Forgot the passphrase?") removes a store from this machine only, the
-  way out of a lost passphrase. Machines set up by 0.1 keep working as the
-  store "default".
+  way out of a lost passphrase.
 - Push and pull are fast-forward only: by comparing message ids (and renames), an outdated
   copy can no longer overwrite a newer one, and a session continued on two
   machines is reported instead of silently losing one side. `--force`
@@ -153,7 +161,7 @@
   every download works on double-click.
 - `ccsync rm` (and a Delete button in the GUI) to remove sessions from the store.
 - `push --include-active`; `--force` now only ever means "overwrite".
-- `ccsync migrate`, `ccsync version`.
+- `ccsync version`.
 - CI (gofmt, vet, race tests, govulncheck) and tagged releases with checksums.
 
 ## 0.1.0
