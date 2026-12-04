@@ -42,6 +42,11 @@ ccsync init --folder ~/Dropbox/claude-sessions  # or a synced folder, no git
   created private, and git uses your `gh` login (`gh auth setup-git`, which
   `gh auth login` offers) — no SSH keys. ccsync never sees or stores
   credentials.
+- **Several GitHub accounts?** If `gh` is logged in to more than one, pick
+  the one a store uses with `--account USER` (or in the GUI, when adding
+  or unlocking the store). git then signs in to github.com as that account
+  for this store only; the token comes from `gh` each time and is never
+  written to disk.
 - **Store repos must be private.** ccsync refuses a public GitHub repo
   (`--allow-public` overrides): your sessions are encrypted, but a public
   repo still shows when and how much you sync.
@@ -51,6 +56,11 @@ ccsync init --folder ~/Dropbox/claude-sessions  # or a synced folder, no git
 
 The store gets a name on this machine, from the repo or folder name unless
 you pass `--name`; see [several stores](#several-stores-and-a-forgotten-passphrase).
+
+Setting up a git store downloads only its metadata (titles, projects,
+dates, a preview of the last messages — all encrypted), not the sessions
+themselves, so it takes seconds however big the store is. A session is
+downloaded when you pull it.
 
 ## Usage
 
@@ -92,6 +102,17 @@ their local data live (`~/.config/ccsync`, `~/.local/share/ccsync`);
 ccsync                     # same as `ccsync gui`
 ccsync gui --port 8931 --no-open
 ```
+
+![ccsync GUI: this machine's sessions on the left, the store's on the right](assets/screenshot.png)
+
+The left list is this machine's sessions, by project or all projects; the
+right one is the store. Each local session shows how it relates to the
+store copy — **Synced**, **Ahead** (push it), **Behind** (pull it),
+**Diverged**, or **New** (not pushed yet) — and store sessions this
+machine lacks are marked **Not here** (click the count to show only
+those). The ⓘ button shows a session's details and its last messages,
+read from the encrypted metadata without downloading the session. Ticking
+a session scrolls the other list to its copy, or says there is none.
 
 Moving every session to another machine takes two clicks on each side:
 
@@ -253,7 +274,9 @@ sessions/<uuid>/meta.age         encrypted metadata (title, original cwd, host, 
 ```
 
 The same files live in a git repo or a synced folder. A git store's local
-clone is a cache: every command resets it to the remote first, so a failed
+clone is a cache, and a partial one: it checks out everything but the
+`data.age*` bundles, which git downloads when a session is pulled. It is
+also disposable: every command resets it to the remote first, so a failed
 or interrupted run can't leave it stuck, and a push that loses a race to
 another machine is retried automatically. Every file is written atomically.
 
