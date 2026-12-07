@@ -3,7 +3,7 @@ module github.com/vinh0809it/ccsync
 go 1.27.4
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/sys v0.50.0
