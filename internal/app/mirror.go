@@ -142,11 +142,9 @@ type MirrorFromStoreResult struct {
 // trash, a new folder per run. Sessions Claude Code is writing are left
 // alone.
 func (c *Client) MirrorFromStore(ids []string, m PathMap, locals, trash []session.Session) (res MirrorFromStoreResult, err error) {
-	inPlace := map[string]string{}
+	inPlace := map[string]session.Session{}
 	for _, s := range locals {
-		if s.Cwd != "" {
-			inPlace[s.ID] = s.Cwd
-		}
+		inPlace[s.ID] = s
 	}
 	err = c.locked(func() error {
 		if len(ids) > 0 {

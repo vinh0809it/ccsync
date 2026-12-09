@@ -159,3 +159,22 @@ func TestMirrorFromStoreKeepsLiveCopies(t *testing.T) {
 		t.Fatalf("mirror over a live copy: %+v %v", res, err)
 	}
 }
+
+// TestMirrorReplacesWhereTheCopyIs: a local copy whose folder isn't the
+// one its recorded project maps to (a symlinked or drive-letter path, as
+// on macOS and Windows) is replaced in its own folder, never duplicated.
+func TestMirrorReplacesWhereTheCopyIs(t *testing.T) {
+	m, c := mirrorFixture(t)
+	want := filepath.Join(m.Claude, "projects", "-elsewhere", mAhead+".jsonl")
+	os.MkdirAll(filepath.Dir(want), 0o700)
+	if err := os.Rename(filepath.Join(m.Claude, "projects", session.SlugForPath(project), mAhead+".jsonl"), want); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.MirrorFromStore([]string{mAhead}, nil, allLocal(t), nil)
+	if err != nil || len(res.Pulled) != 1 || res.Pulled[0].Target != want {
+		t.Fatalf("mirror: %+v %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(m.Claude, "projects", session.SlugForPath(project), mAhead+".jsonl")); !os.IsNotExist(err) {
+		t.Fatal("duplicated into the project's own folder")
+	}
+}

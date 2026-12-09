@@ -45,12 +45,30 @@ type InstallResult struct {
 // to them with a .bak-<unix time> suffix. Each file is written atomically,
 // the transcript last.
 func Install(id string, c *Contents, from Origin, destPath string, force bool) (InstallResult, error) {
-	if !ValidID(id) {
-		return InstallResult{}, fmt.Errorf("refusing to install session with unsafe id %q", id)
-	}
 	target, err := Target(id, destPath)
 	if err != nil {
 		return InstallResult{}, err
+	}
+	return install(id, c, from, destPath, target, force)
+}
+
+// InstallOver is Install over the local copy local of the same session,
+// where it is: its folder is kept even when destPath (the project it
+// records) would map to another one, as after a symlink or drive change.
+func InstallOver(local Session, c *Contents, from Origin, force bool) (InstallResult, error) {
+	if !ValidID(local.ID) || filepath.Base(local.File) != local.ID+".jsonl" {
+		return InstallResult{}, fmt.Errorf("refusing to install session with unsafe id %q", local.ID)
+	}
+	dest := local.Cwd
+	if dest == "" {
+		dest = from.Cwd // no project recorded here: leave paths alone
+	}
+	return install(local.ID, c, from, dest, local.File, force)
+}
+
+func install(id string, c *Contents, from Origin, destPath, target string, force bool) (InstallResult, error) {
+	if !ValidID(id) {
+		return InstallResult{}, fmt.Errorf("refusing to install session with unsafe id %q", id)
 	}
 	dir := filepath.Dir(target)
 	res := InstallResult{Target: target}
