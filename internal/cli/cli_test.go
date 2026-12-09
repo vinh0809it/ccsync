@@ -214,3 +214,29 @@ func TestPullAll(t *testing.T) {
 		t.Fatal("--all with --to accepted")
 	}
 }
+
+// TestMirrorCommand: without --yes only the plan is shown.
+func TestMirrorCommand(t *testing.T) {
+	t.Setenv("CCSYNC_PASSPHRASE", "cli-test-pass")
+	m := testutil.NewMachine(t)
+	mustRun(t, "init", testutil.Remote(t), "--name", "work")
+	testutil.WriteSession(t, m.Claude, session.SlugForPath("/home/alice/web"), "4e000000-aaaa-bbbb-cccc-000000000001",
+		testutil.CwdLine("/home/alice/web"), `{"type":"user","uuid":"u1"}`)
+
+	if code, _, _ := run(t, "mirror"); code != exitUsage {
+		t.Fatalf("mirror with no direction: %d", code)
+	}
+	code, out, _ := run(t, "mirror", "--to-store")
+	if code != exitUsage || !strings.Contains(out, "Copy to the store (1)") {
+		t.Fatalf("plan only: %d %q", code, out)
+	}
+	if out := mustRun(t, "ls"); strings.Contains(out, "4e000000") {
+		t.Fatal("pushed without --yes")
+	}
+	if out := mustRun(t, "mirror", "--to-store", "--yes"); !strings.Contains(out, "Pushed 1") {
+		t.Fatalf("mirror --yes: %q", out)
+	}
+	if out := mustRun(t, "mirror", "--from-store"); !strings.Contains(out, "Nothing to do") {
+		t.Fatalf("in sync: %q", out)
+	}
+}

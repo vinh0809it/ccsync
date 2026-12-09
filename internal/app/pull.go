@@ -43,21 +43,27 @@ func (c *Client) pull(idPrefix, dest string, force bool) (PullResult, error) {
 		return PullResult{}, err
 	}
 	c.progress("Pulling", 0, 1)
-	return c.pullMeta(meta, dest, force)
+	return c.pullMeta(meta, dest, nil, force, force)
 }
 
-// pullMeta installs one store session for the project at dest. The caller
-// holds the lock and has synced.
-func (c *Client) pullMeta(meta store.Meta, dest string, force bool) (PullResult, error) {
-	destAbs, err := session.ResolveProject(dest)
-	if err != nil {
-		return PullResult{}, err
+// pullMeta installs one store session for the project at dest, or over
+// the local copy over where it is: force replaces a local copy with
+// messages the store copy lacks, live replaces one Claude Code is writing.
+// The caller holds the lock and has synced.
+func (c *Client) pullMeta(meta store.Meta, dest string, over *session.Session, force, live bool) (PullResult, error) {
+	var destAbs, target string
+	var err error
+	if over != nil {
+		destAbs, target = over.Cwd, over.File
+	} else {
+		if destAbs, err = session.ResolveProject(dest); err != nil {
+			return PullResult{}, err
+		}
+		if target, err = session.Target(meta.SessionID, destAbs); err != nil {
+			return PullResult{}, err
+		}
 	}
-	target, err := session.Target(meta.SessionID, destAbs)
-	if err != nil {
-		return PullResult{}, err
-	}
-	if info, err := os.Stat(target); err == nil && time.Since(info.ModTime()) < ActiveGrace && !force {
+	if info, err := os.Stat(target); err == nil && time.Since(info.ModTime()) < ActiveGrace && !live {
 		return PullResult{}, fmt.Errorf("%s looks open in Claude Code (modified %s ago) — close it first, or pull with force",
 			meta.SessionID, time.Since(info.ModTime()).Round(time.Second))
 	}
@@ -70,8 +76,13 @@ func (c *Client) pullMeta(meta store.Meta, dest string, force bool) (PullResult,
 	if err != nil {
 		return PullResult{}, fmt.Errorf("session %s: %w", meta.SessionID, err)
 	}
-	res, err := session.Install(meta.SessionID, contents,
-		session.Origin{Cwd: meta.OriginalCwd, SessionDir: meta.SessionDir, Mtime: meta.SessionMtime}, destAbs, force)
+	origin := session.Origin{Cwd: meta.OriginalCwd, SessionDir: meta.SessionDir, Mtime: meta.SessionMtime}
+	var res session.InstallResult
+	if over != nil {
+		res, err = session.InstallOver(*over, contents, origin, force)
+	} else {
+		res, err = session.Install(meta.SessionID, contents, origin, destAbs, force)
+	}
 	switch {
 	case errors.Is(err, session.ErrLocalAhead):
 		return PullResult{}, fmt.Errorf("the local copy of %s has messages the store copy lacks — push it instead, or pull with force to replace it (the local copy is kept as .bak files)", meta.SessionID)
@@ -148,6 +159,18 @@ type PullManyResult struct {
 // force applies to every session, as for Pull.
 func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResult, err error) {
 	err = c.locked(func() error {
+		res, err = c.pullMany(ids, m, force, false, nil)
+		return err
+	})
+	return res, err
+}
+
+// pullMany is PullMany; keepLive keeps a forced pull off sessions Claude
+// Code is writing, and a session in inPlace replaces that local copy where
+// it is instead of going to its mapped original path. The caller holds the
+// lock.
+func (c *Client) pullMany(ids []string, m PathMap, force, keepLive bool, inPlace map[string]session.Session) (res PullManyResult, err error) {
+	err = func() error {
 		if err := c.sync(); err != nil {
 			return err
 		}
@@ -167,12 +190,20 @@ func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResu
 		_ = c.store.Prefetch(want) // only a speed-up: each read downloads what's still missing
 		for i, meta := range metas {
 			c.progress("Pulling", i, len(metas))
-			if meta.OriginalCwd == "" {
+			var over *session.Session
+			if l, found := inPlace[meta.SessionID]; found {
+				over = &l
+			}
+			dest := ""
+			if meta.OriginalCwd != "" {
+				dest = m.Apply(meta.OriginalCwd)
+			}
+			if dest == "" && over == nil {
 				res.Failed = append(res.Failed, PullFailure{meta.SessionID, meta.Title,
 					fmt.Errorf("no project path was recorded — pull it on its own and choose one")})
 				continue
 			}
-			r, err := c.pullMeta(meta, m.Apply(meta.OriginalCwd), force)
+			r, err := c.pullMeta(meta, dest, over, force, force && !keepLive)
 			switch {
 			case err != nil:
 				res.Failed = append(res.Failed, PullFailure{meta.SessionID, meta.Title, err})
@@ -183,7 +214,7 @@ func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResu
 			}
 		}
 		return nil
-	})
+	}()
 	return res, err
 }
 

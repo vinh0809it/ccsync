@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Hard sync (`ccsync mirror`, and **Overwrite store** / **Overwrite local**
+  in the GUI): make the store match this machine, or this machine match the
+  store, replacing the other side's copies even where they have messages
+  the source lacks. It shows the plan first — what is replaced (and which
+  of those lose messages), copied, and only on the other side. Into the
+  store, sessions only there are deleted only if you ask (`--delete`);
+  onto this machine, sessions the store lacks are moved to ccsync's trash
+  (`~/.local/share/ccsync/trash/<time>/`), replaced copies kept as `.bak`
+  files. Sessions open in Claude Code are always left alone.
+
 ## 0.2.0 — 2026-12-04
 
 **Store format 2.** Stores made by ccsync 0.1 can't be read (set up a new

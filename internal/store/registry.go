@@ -82,6 +82,16 @@ func dataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "ccsync"), nil
 }
 
+// TrashDir is where ccsync moves local sessions it takes away (see
+// app.MirrorFromStore), one folder per run.
+func TrashDir() (string, error) {
+	d, err := dataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "trash"), nil
+}
+
 // DefaultDir is where a new git store's clone goes.
 func DefaultDir(name string) (string, error) {
 	d, err := dataDir()

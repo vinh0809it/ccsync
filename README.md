@@ -72,6 +72,9 @@ ccsync push --all-projects       # push every session of every project
 ccsync ls                        # list what's in the store
 ccsync rm <id>                   # delete a session from the store
 ccsync compact --yes             # drop a git store's history to free space
+ccsync mirror --to-store         # hard sync: make the store match this machine (plan only;
+                                 #   --yes to do it, --delete to also drop store-only sessions)
+ccsync mirror --from-store       # hard sync: make this machine match the store
 
 # on the other machine:
 ccsync pull <id> --to ~/dev/myproject        # one session, to a project you choose
@@ -193,6 +196,27 @@ So an outdated copy can never silently overwrite newer work, and a session
 continued on two machines is always flagged. What ccsync does *not* do is
 merge two diverged copies: a conversation is a single thread, so you keep
 one side (the other is in the backup or the history).
+
+### Hard sync
+
+When one side is simply right — say, after cleaning up on one machine —
+make the other match it: **Overwrite store** or **Overwrite local** in the
+GUI, `ccsync mirror --to-store` or `--from-store` on the command line. It
+shows the plan first: what will be replaced (marking copies that lose
+messages), copied, and what exists only on the other side. Nothing changes
+until you confirm (`--yes`).
+
+- **Into the store:** every session here is pushed, replacing store copies
+  whatever they hold (old versions stay in the git history until you
+  compact). Sessions only in the store stay unless you tick the box
+  (`--delete`) — another machine may have pushed them.
+- **Onto this machine:** every store session is pulled, replacing local
+  copies where they are (each kept as `.bak` files); folder mappings apply
+  to sessions new here. Sessions the store doesn't have are moved out of
+  Claude Code into `~/.local/share/ccsync/trash/<time>/` — move them back to
+  restore them.
+- Sessions open in Claude Code (written in the last 30 seconds) are never
+  touched either way.
 
 ## Several stores, and a forgotten passphrase
 
