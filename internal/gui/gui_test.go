@@ -498,8 +498,11 @@ func TestMirrorAPI(t *testing.T) {
 	}
 	var down struct{ Pulled int }
 	json.Unmarshal(e.call(t, "POST", "/api/mirror", map[string]any{"toStore": false, "copy": []string{id}}, true), &down)
-	if _, err := os.Stat(file); down.Pulled != 1 || err != nil {
-		t.Fatalf("mirror onto this machine: %+v %v", down, err)
+	// New here, so it goes where its project resolves on this OS (a drive
+	// letter on Windows), not necessarily where it was.
+	back, err := session.ListAll()
+	if down.Pulled != 1 || err != nil || len(back) != 1 || back[0].ID != id {
+		t.Fatalf("mirror onto this machine: %+v %+v %v", down, back, err)
 	}
 	e.call(t, "POST", "/api/mirror", map[string]any{"toStore": false, "extra": []string{"nope"}}, false)
 }
