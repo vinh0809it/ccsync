@@ -461,3 +461,45 @@ func TestUnlockSetsAccount(t *testing.T) {
 	}
 	e.call(t, "GET", "/api/store", nil, true)
 }
+
+// TestMirrorAPI: plan and run a hard sync both ways.
+func TestMirrorAPI(t *testing.T) {
+	e := setup(t)
+	project := "/home/alice/webapp"
+	id := "4f000000-aaaa-bbbb-cccc-000000000001"
+	file := testutil.WriteSession(t, e.machine.Claude, session.SlugForPath(project), id,
+		testutil.CwdLine(project), `{"type":"user","uuid":"u1"}`)
+	e.start(t)
+	e.call(t, "POST", "/api/setup", map[string]string{"name": "test", "location": e.remote, "passphrase": pass}, true)
+
+	type plan struct {
+		Plan struct {
+			Update, New, Extra []struct{ ID string }
+			Same               int
+		}
+	}
+	var p plan
+	json.Unmarshal(e.call(t, "POST", "/api/mirror-plan", map[string]any{"toStore": true}, true), &p)
+	if len(p.Plan.New) != 1 || p.Plan.New[0].ID != id {
+		t.Fatalf("plan into the store: %+v", p)
+	}
+	var up struct{ Pushed int }
+	json.Unmarshal(e.call(t, "POST", "/api/mirror", map[string]any{"toStore": true, "copy": []string{id}}, true), &up)
+	if up.Pushed != 1 {
+		t.Fatalf("mirror into the store: %+v", up)
+	}
+
+	// Gone here: mirroring from the store brings it back.
+	os.Remove(file)
+	p = plan{}
+	json.Unmarshal(e.call(t, "POST", "/api/mirror-plan", map[string]any{"toStore": false}, true), &p)
+	if len(p.Plan.New) != 1 {
+		t.Fatalf("plan onto this machine: %+v", p)
+	}
+	var down struct{ Pulled int }
+	json.Unmarshal(e.call(t, "POST", "/api/mirror", map[string]any{"toStore": false, "copy": []string{id}}, true), &down)
+	if _, err := os.Stat(file); down.Pulled != 1 || err != nil {
+		t.Fatalf("mirror onto this machine: %+v %v", down, err)
+	}
+	e.call(t, "POST", "/api/mirror", map[string]any{"toStore": false, "extra": []string{"nope"}}, false)
+}

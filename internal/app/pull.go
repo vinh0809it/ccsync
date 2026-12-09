@@ -43,12 +43,13 @@ func (c *Client) pull(idPrefix, dest string, force bool) (PullResult, error) {
 		return PullResult{}, err
 	}
 	c.progress("Pulling", 0, 1)
-	return c.pullMeta(meta, dest, force)
+	return c.pullMeta(meta, dest, force, force)
 }
 
-// pullMeta installs one store session for the project at dest. The caller
-// holds the lock and has synced.
-func (c *Client) pullMeta(meta store.Meta, dest string, force bool) (PullResult, error) {
+// pullMeta installs one store session for the project at dest: force
+// replaces a local copy with messages the store copy lacks, live replaces
+// one Claude Code is writing. The caller holds the lock and has synced.
+func (c *Client) pullMeta(meta store.Meta, dest string, force, live bool) (PullResult, error) {
 	destAbs, err := session.ResolveProject(dest)
 	if err != nil {
 		return PullResult{}, err
@@ -57,7 +58,7 @@ func (c *Client) pullMeta(meta store.Meta, dest string, force bool) (PullResult,
 	if err != nil {
 		return PullResult{}, err
 	}
-	if info, err := os.Stat(target); err == nil && time.Since(info.ModTime()) < ActiveGrace && !force {
+	if info, err := os.Stat(target); err == nil && time.Since(info.ModTime()) < ActiveGrace && !live {
 		return PullResult{}, fmt.Errorf("%s looks open in Claude Code (modified %s ago) — close it first, or pull with force",
 			meta.SessionID, time.Since(info.ModTime()).Round(time.Second))
 	}
@@ -148,6 +149,17 @@ type PullManyResult struct {
 // force applies to every session, as for Pull.
 func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResult, err error) {
 	err = c.locked(func() error {
+		res, err = c.pullMany(ids, m, force, false, nil)
+		return err
+	})
+	return res, err
+}
+
+// pullMany is PullMany; keepLive keeps a forced pull off sessions Claude
+// Code is writing, and a session in inPlace goes to that project path
+// instead of its mapped original one. The caller holds the lock.
+func (c *Client) pullMany(ids []string, m PathMap, force, keepLive bool, inPlace map[string]string) (res PullManyResult, err error) {
+	err = func() error {
 		if err := c.sync(); err != nil {
 			return err
 		}
@@ -167,12 +179,16 @@ func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResu
 		_ = c.store.Prefetch(want) // only a speed-up: each read downloads what's still missing
 		for i, meta := range metas {
 			c.progress("Pulling", i, len(metas))
-			if meta.OriginalCwd == "" {
+			dest := inPlace[meta.SessionID]
+			if dest == "" && meta.OriginalCwd != "" {
+				dest = m.Apply(meta.OriginalCwd)
+			}
+			if dest == "" {
 				res.Failed = append(res.Failed, PullFailure{meta.SessionID, meta.Title,
 					fmt.Errorf("no project path was recorded — pull it on its own and choose one")})
 				continue
 			}
-			r, err := c.pullMeta(meta, m.Apply(meta.OriginalCwd), force)
+			r, err := c.pullMeta(meta, dest, force, force && !keepLive)
 			switch {
 			case err != nil:
 				res.Failed = append(res.Failed, PullFailure{meta.SessionID, meta.Title, err})
@@ -183,7 +199,7 @@ func (c *Client) PullMany(ids []string, m PathMap, force bool) (res PullManyResu
 			}
 		}
 		return nil
-	})
+	}()
 	return res, err
 }
 
