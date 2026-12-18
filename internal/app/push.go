@@ -163,7 +163,7 @@ func (c *Client) stagePush(sessions []session.Session, fallbackCwd string, opts 
 	for i, s := range sessions {
 		c.progress("Checking", i, len(sessions))
 		if existing, found, err := c.store.Lookup(c.key, s.ID); err == nil && found && existing.Entries != "" {
-			if transcript, err := os.ReadFile(s.File); err == nil && session.Fingerprint(transcript) == existing.Entries {
+			if transcript, err := os.ReadFile(s.File); err == nil && sameEntries(transcript, existing) {
 				res.Skipped = append(res.Skipped, s.ID)
 				if err := backfill(existing, transcript); err != nil {
 					return res, 0, err
@@ -228,10 +228,10 @@ func (c *Client) stagePush(sessions []session.Session, fallbackCwd string, opts 
 // compareWithStore relates a local transcript to the store copy meta
 // describes, decrypting that copy only when their fingerprints differ.
 func (c *Client) compareWithStore(transcript []byte, meta store.Meta) (session.Relation, error) {
-	if meta.Entries != "" && session.Fingerprint(transcript) == meta.Entries {
+	if sameEntries(transcript, meta) {
 		return session.Same, nil
 	}
-	if meta.EntrySet != "" {
+	if meta.EntrySet != "" && meta.Version >= 2 {
 		return session.CompareSet(transcript, meta.EntrySet), nil
 	}
 	payload, err := c.store.OpenPayload(c.key, meta.SessionID)
@@ -277,4 +277,34 @@ func bundle(s session.Session, fallbackCwd, host string) (pushItem, error) {
 		Preview:       preview,
 		Version:       store.MetaVersion,
 	}}, nil
+}
+
+// sameEntries reports whether transcript holds the entries meta records,
+// read the way meta's version counted them.
+func sameEntries(transcript []byte, meta store.Meta) bool {
+	switch {
+	case meta.Entries == "":
+		return false
+	case meta.Version >= 2:
+		return session.Fingerprint(transcript) == meta.Entries
+	default:
+		return session.LegacyFingerprint(transcript) == meta.Entries
+	}
+}
+
+// relationFromMeta relates transcript to a store copy from its metadata
+// alone; ok is false when that can't tell.
+func relationFromMeta(transcript []byte, meta store.Meta) (rel session.Relation, ok bool) {
+	switch {
+	case sameEntries(transcript, meta):
+		return session.Same, true
+	case meta.EntrySet == "":
+		return session.Unknown, false
+	case meta.Version >= 2:
+		return session.CompareSet(transcript, meta.EntrySet), true
+	default:
+		// Counted bookkeeping too, so a copy only opened elsewhere may
+		// show as diverged until a push records it the current way.
+		return session.LegacyCompareSet(transcript, meta.EntrySet), true
+	}
 }

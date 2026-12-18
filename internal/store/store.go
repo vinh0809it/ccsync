@@ -63,8 +63,11 @@ type CompactResult struct {
 	After   int64 `json:"after"`
 }
 
-// MetaVersion marks metadata that records Entries, EntrySet and Preview.
-const MetaVersion = 1
+// MetaVersion marks what metadata records: 1 added Entries, EntrySet and
+// Preview; 2 counts only conversation entries in Entries and EntrySet
+// (session.Fingerprint), where 1 counted Claude Code's bookkeeping lines
+// too (session.LegacyFingerprint).
+const MetaVersion = 2
 
 // Meta is the per-session metadata blob (stored encrypted).
 type Meta struct {

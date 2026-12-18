@@ -609,3 +609,70 @@ func TestBackfillOnceAndStatusUpdates(t *testing.T) {
 		t.Fatal("a push of an in-sync session committed again")
 	}
 }
+
+// TestOpenedElsewhereIsNotDiverged: a session continued on one machine and
+// only opened on another is behind there, not diverged — also against a
+// store copy whose metadata counted Claude Code's bookkeeping.
+func TestOpenedElsewhereIsNotDiverged(t *testing.T) {
+	remote := testutil.Remote(t)
+	a, clientA := machine(t, remote)
+	const id = "74747474-aaaa-bbbb-cccc-000000000001"
+	sa := localSession(t, a, id, `{"type":"user","uuid":"u1","message":{"content":"hi"}}`, `{"type":"assistant","uuid":"a1"}`)
+	if _, err := clientA.Push([]session.Session{sa}, "", PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	b, clientB := machine(t, remote)
+	pulled, err := clientB.Pull(id, filepath.Join(t.TempDir(), "webapp"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// B only opens and closes it.
+	appendLine(t, pulled.Target, `{"type":"attachment","uuid":"o1","attachment":{"type":"hook_success"}}`)
+	appendLine(t, pulled.Target, `{"type":"user","uuid":"o2","message":{"content":"<command-name>/exit</command-name>"}}`)
+	sb, _ := session.Load(pulled.Target)
+	if rels, _ := clientB.Status(context.Background(), []session.Session{sb}); rels[id] != session.Same {
+		t.Fatalf("only opened: %v, want same", rels[id])
+	}
+	// A continues and pushes.
+	a.Use(t)
+	appendLine(t, sa.File, `{"type":"user","uuid":"u2","message":{"content":"more"}}`)
+	sa, _ = session.Load(sa.File)
+	if res, err := clientA.Push([]session.Session{sa}, "", PushOptions{}); err != nil || len(res.Pushed) != 1 {
+		t.Fatalf("push from A: %+v %v", res, err)
+	}
+	b.Use(t)
+	check := func(what string) {
+		t.Helper()
+		if _, _, err := clientB.List(); err != nil { // sync, as the GUI does first
+			t.Fatal(err)
+		}
+		rels, err := clientB.Status(context.Background(), []session.Session{sb})
+		if err != nil || rels[id] != session.Behind {
+			t.Fatalf("%s: %v %v, want behind", what, rels[id], err)
+		}
+	}
+	check("current metadata")
+	// The same store copy as ccsync 0.3 recorded it.
+	a.Use(t)
+	meta, _, err := clientA.store.Lookup(clientA.key, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := os.ReadFile(sa.File)
+	meta.Version, meta.Entries, meta.EntrySet = 1, session.LegacyFingerprint(tr), session.LegacyEntrySet(tr)
+	if err := clientA.store.PutMeta(clientA.key, meta); err != nil {
+		t.Fatal(err)
+	}
+	clientA.store.Commit("old")
+	clientA.store.Push()
+	b.Use(t)
+	check("legacy metadata")
+
+	// Pushing from B changes nothing; pulling updates it without force.
+	if res, err := clientB.Push([]session.Session{sb}, "", PushOptions{}); err != nil || len(res.Pushed) != 0 {
+		t.Fatalf("push from B: %+v %v", res, err)
+	}
+	if _, err := clientB.Pull(id, filepath.Join(t.TempDir(), "webapp"), false); err != nil {
+		t.Fatalf("pull onto an opened copy: %v", err)
+	}
+}

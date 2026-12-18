@@ -510,3 +510,43 @@ func TestCompareSet(t *testing.T) {
 		t.Error("EntrySet of a transcript without entries")
 	}
 }
+
+// openedLines is what Claude Code appends when a session is only opened
+// and closed again: bookkeeping with uuids of its own, no conversation.
+var openedLines = []string{
+	`{"type":"attachment","uuid":"o1","attachment":{"type":"hook_success"}}`,
+	`{"type":"attachment","uuid":"o2","attachment":{"type":"environment"}}`,
+	`{"type":"system","uuid":"o3","subtype":"away_summary","content":"..."}`,
+	`{"type":"user","uuid":"o4","isMeta":true,"message":{"content":"<local-command-caveat>Caveat</local-command-caveat>"}}`,
+	`{"type":"user","uuid":"o5","message":{"content":"<command-name>/exit</command-name>"}}`,
+	`{"type":"user","uuid":"o6","message":{"content":"<local-command-stdout>Bye!</local-command-stdout>"}}`,
+	`{"type":"system","uuid":"o7","subtype":"local_command"}`,
+}
+
+// TestOpeningIsNotContinuing: a copy only opened on one machine is the
+// same session; once the other machine continues, it is simply behind.
+func TestOpeningIsNotContinuing(t *testing.T) {
+	base := []string{`{"type":"user","uuid":"u1","message":{"content":"hi"}}`, `{"type":"assistant","uuid":"a1"}`}
+	join := func(lines ...string) []byte { return []byte(strings.Join(lines, "\n") + "\n") }
+	opened := join(append(append([]string{}, base...), openedLines...)...)
+	continued := join(append(append([]string{}, base...),
+		`{"type":"user","uuid":"u2","message":{"content":"more"}}`,
+		`{"type":"user","uuid":"t2","message":{"content":[{"type":"tool_result","content":"ok"}]}}`,
+		`{"type":"assistant","uuid":"a2"}`)...)
+	if r := Compare(opened, join(base...)); r != Same {
+		t.Fatalf("opened vs original: %v", r)
+	}
+	if Fingerprint(opened) != Fingerprint(join(base...)) {
+		t.Fatal("opening changed the fingerprint")
+	}
+	if r := Compare(opened, continued); r != Behind {
+		t.Fatalf("opened here, continued elsewhere: %v, want behind", r)
+	}
+	if r := CompareSet(opened, EntrySet(continued)); r != Behind {
+		t.Fatalf("against the entry set: %v", r)
+	}
+	// The way store metadata version 1 counted, it diverged.
+	if r := LegacyCompareSet(opened, LegacyEntrySet(continued)); r != Diverged {
+		t.Fatalf("legacy: %v", r)
+	}
+}
