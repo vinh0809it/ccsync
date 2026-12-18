@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-18
 
 ### Added
 - Auto-push (`ccsync autopush on`, or the **Auto-push** switch in the GUI):
