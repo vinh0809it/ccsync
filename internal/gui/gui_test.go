@@ -506,3 +506,33 @@ func TestMirrorAPI(t *testing.T) {
 	}
 	e.call(t, "POST", "/api/mirror", map[string]any{"toStore": false, "extra": []string{"nope"}}, false)
 }
+
+// TestAutoPushAPI: auto-push needs the passphrase saved; turned on, the
+// store shows it, and forgetting the saved passphrase turns it off.
+func TestAutoPushAPI(t *testing.T) {
+	e := setup(t)
+	e.start(t)
+	e.call(t, "POST", "/api/setup", map[string]any{"name": "test", "location": e.remote, "passphrase": pass}, true)
+	e.call(t, "POST", "/api/autopush", map[string]any{"on": true}, false)                        // not saved
+	e.call(t, "POST", "/api/autopush", map[string]any{"on": true, "passphrase": "wrong"}, false) // checked
+	e.call(t, "POST", "/api/autopush", map[string]any{"on": true, "passphrase": pass}, true)     // saved, then on
+	type st struct {
+		Store    struct{ AutoPush bool }
+		AutoPush struct{ Queued int }
+	}
+	var s st
+	json.Unmarshal(e.call(t, "GET", "/api/state", nil, true), &s)
+	if !s.Store.AutoPush {
+		t.Fatalf("state after turning it on: %+v", s)
+	}
+	data, _ := os.ReadFile(filepath.Join(e.machine.Claude, "settings.json"))
+	if !strings.Contains(string(data), "hook session-end") {
+		t.Fatalf("hooks not added: %s", data)
+	}
+	e.call(t, "POST", "/api/unlock", map[string]any{"passphrase": pass, "remember": false}, true)
+	s = st{}
+	json.Unmarshal(e.call(t, "GET", "/api/state", nil, true), &s)
+	if s.Store.AutoPush {
+		t.Fatal("auto-push on without a saved passphrase")
+	}
+}

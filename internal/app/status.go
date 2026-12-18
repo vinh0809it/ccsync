@@ -52,15 +52,21 @@ func (c *Client) Status(ctx context.Context, locals []session.Session) (map[stri
 				out[s.ID] = hit.rel
 				continue
 			}
-			// Status never downloads a bundle: it compares with the
-			// metadata's record of entries. A copy pushed before that record
-			// existed stays Unknown (unless plainly in sync) until a push
-			// adds it.
+			// Status compares with the metadata's record of entries. A copy
+			// pushed before that record existed stays Unknown (unless plainly
+			// in sync) until a push adds it. Only one recorded the old way
+			// (counting Claude Code's bookkeeping) that seems diverged has
+			// its bundle downloaded: it may only have been opened on one
+			// side, and those are few.
 			rel := session.Unknown
-			if transcript, err := os.ReadFile(s.File); err == nil && (meta.EntrySet != "" ||
-				(meta.Entries != "" && session.Fingerprint(transcript) == meta.Entries)) {
-				if r, err := c.compareWithStore(transcript, meta); err == nil {
+			if transcript, err := os.ReadFile(s.File); err == nil {
+				if r, ok := relationFromMeta(transcript, meta); ok {
 					rel = r
+				}
+				if rel == session.Diverged && meta.Version < 2 {
+					if r, err := c.compareWithStore(transcript, meta); err == nil {
+						rel = r
+					}
 				}
 			}
 			c.status[s.ID] = cachedRelation{s.Mtime, s.Size, storeKey(meta), rel}

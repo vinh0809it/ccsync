@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Auto-push (`ccsync autopush on`, or the **Auto-push** switch in the GUI):
+  each session is pushed as it ends in Claude Code, through `SessionEnd` /
+  `SessionStart` hooks ccsync adds to Claude Code's settings. It runs in the
+  background with the passphrase saved in the keychain, never overwrites (a
+  store copy that moved on is held back and shown), and retries what didn't
+  get through — offline, or shut down right after — at the next session
+  start or end. `ccsync autopush status` shows the last run.
+
+### Changed
+- The GUI's passphrase field is locked while the saved passphrase is used;
+  untick **Remember** to type one.
+
+### Fixed
+- A session only opened and closed on one machine no longer shows as
+  diverged once another machine continues it — it is just behind, and a
+  pull updates it. Comparisons now count only the conversation, not the
+  bookkeeping Claude Code records on opening (hook results, environment,
+  `/exit`). Store copies pushed by earlier versions are compared the old
+  way until pushed again, downloading the few that look diverged to check.
+
 ## 0.3.0 — 2026-12-09
 
 ### Added

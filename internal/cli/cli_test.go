@@ -240,3 +240,58 @@ func TestMirrorCommand(t *testing.T) {
 		t.Fatalf("in sync: %q", out)
 	}
 }
+
+// TestAutoPushHooks: with auto-push on, the SessionEnd hook queues the
+// session and starts the worker, which pushes it; the SessionStart hook
+// starts it again for what is left over. The hooks print nothing.
+func TestAutoPushHooks(t *testing.T) {
+	t.Setenv("CCSYNC_PASSPHRASE", "cli-test-pass")
+	m := testutil.NewMachine(t)
+	mustRun(t, "init", testutil.Remote(t), "--name", "work")
+	if code, _, errOut := run(t, "autopush", "on"); code == exitOK || !strings.Contains(errOut, "remember") {
+		t.Fatalf("on without a saved passphrase: %d %q", code, errOut)
+	}
+	mustRun(t, "store", "remember")
+	t.Setenv("CCSYNC_PASSPHRASE", "")
+	mustRun(t, "autopush", "on")
+
+	workers := 0
+	old := startWorker
+	startWorker = func() error { workers++; return nil }
+	defer func() { startWorker = old }()
+	hook := func(event, input string) {
+		t.Helper()
+		var out, errOut strings.Builder
+		c := &cli{out: &out, err: &errOut}
+		if code := c.hook([]string{event}, strings.NewReader(input)); code != exitOK || out.Len() > 0 {
+			t.Fatalf("hook %s: %d %q %q", event, code, out.String(), errOut.String())
+		}
+	}
+	hook("session-start", "{}")
+	if workers != 0 {
+		t.Fatal("a worker for an empty queue")
+	}
+	const id = "dddd1111-aaaa-bbbb-cccc-000000000001"
+	file := testutil.WriteSession(t, m.Claude, session.SlugForPath("/home/zz/web"), id,
+		testutil.CwdLine("/home/zz/web"), `{"type":"user","uuid":"u1","message":{"content":"hi"}}`)
+	hook("session-end", fmt.Sprintf(`{"session_id":%q,"transcript_path":%q,"reason":"prompt_input_exit"}`, id, file))
+	if workers != 1 {
+		t.Fatalf("workers started: %d", workers)
+	}
+	hook("session-start", "{}") // still queued: start one again
+	if workers != 2 {
+		t.Fatalf("workers started: %d", workers)
+	}
+	hook("run", "")
+	if out := mustRun(t, "ls"); !strings.Contains(out, id[:8]) {
+		t.Fatalf("not pushed: %q", out)
+	}
+	if out := mustRun(t, "autopush", "status"); !strings.Contains(out, "on for work") || !strings.Contains(out, "1 pushed") {
+		t.Fatalf("status: %q", out)
+	}
+	mustRun(t, "autopush", "off")
+	hook("session-end", fmt.Sprintf(`{"session_id":%q,"transcript_path":%q}`, id, file))
+	if workers != 2 {
+		t.Fatal("a worker with auto-push off")
+	}
+}

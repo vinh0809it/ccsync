@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/mirror-plan", s.handleMirrorPlan)
 	api("POST /api/mirror", s.handleMirror)
 	api("POST /api/compact", s.handleCompact)
+	api("POST /api/autopush", s.handleAutoPush)
 	api("GET /api/history", s.handleHistory)
 	api("GET /api/preview", s.handlePreview)
 	return localOnly(mux)
@@ -209,6 +210,7 @@ func Listen(port int) (net.Listener, *Server, string, error) {
 		return nil, nil, "", err
 	}
 	url := fmt.Sprintf("http://%s/?c=%s", ln.Addr().String(), s.code)
+	go resumeAutoPush()
 	return ln, s, url, nil
 }
 

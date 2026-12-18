@@ -31,6 +31,9 @@ type Entry struct {
 	// Account is the GitHub account (one gh is logged in to) git uses for
 	// this store; empty: git's own credentials, as for any repo.
 	Account string `json:"account,omitempty"`
+	// AutoPush pushes sessions here as they end in Claude Code (see
+	// app.RunAutoPush); it needs the passphrase saved in the keychain.
+	AutoPush bool `json:"auto_push,omitempty"`
 }
 
 // Location is where the store is shared: the repo URL, or the folder.
@@ -90,6 +93,16 @@ func TrashDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, "trash"), nil
+}
+
+// AutoPushDir holds auto-push's queue of ended sessions and its last
+// result.
+func AutoPushDir() (string, error) {
+	d, err := dataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "autopush"), nil
 }
 
 // DefaultDir is where a new git store's clone goes.
