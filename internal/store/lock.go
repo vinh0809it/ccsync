@@ -55,3 +55,23 @@ func (s *Store) Lock() (unlock func(), err error) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+// TryLock takes an exclusive lock on the file at path without waiting: ok
+// is false when another process holds it.
+func TryLock(path string) (unlock func(), ok bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, false, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := tryLock(f); err != nil {
+		f.Close()
+		if errors.Is(err, errLocked) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return func() { unlockFile(f); f.Close() }, true, nil
+}

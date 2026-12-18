@@ -28,13 +28,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		Account  string `json:"account"`  // GitHub account git uses; empty: git's own login
 		// Remembered: its passphrase is saved in the system keychain.
 		Remembered bool `json:"remembered"`
+		AutoPush   bool `json:"autoPush"` // sessions are pushed as they end
 	}
 	info := func(e store.Entry) storeInfo {
 		kind := string(e.Kind)
 		if kind == "" {
 			kind = string(store.KindGit)
 		}
-		return storeInfo{e.Name, kind, e.Location(), storeLink(e), e.Account, s.stores.Remembered(e)}
+		return storeInfo{e.Name, kind, e.Location(), storeLink(e), e.Account, s.stores.Remembered(e), e.AutoPush}
 	}
 	stores := make([]storeInfo, 0, len(reg.Stores))
 	for _, e := range reg.Stores {
@@ -48,9 +49,16 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"github":     s.github, // gh is logged in: offer to create a private repo
 		"accounts":   github.Accounts(),
 		"keychain":   keychain.Available(), // passphrases can be saved
+		"autoPush":   autoPushState(),
 	}
 	if s.client != nil {
-		state["store"] = info(s.client.Entry)
+		e := s.client.Entry
+		for _, r := range reg.Stores { // as saved now: auto-push may have changed
+			if r.Name == e.Name {
+				e.AutoPush = r.AutoPush
+			}
+		}
+		state["store"] = info(e)
 	}
 	ok(w, state)
 }

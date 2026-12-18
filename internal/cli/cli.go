@@ -37,6 +37,7 @@ var commands = []command{
 	{"ls", "", "list sessions in the store", (*cli).ls},
 	{"pull", "<id> --to DIR | <ids...> | --all  [--map FROM=TO]... [--dry-run] [--force]", "install sessions here (all: at their projects, moved by --map)", (*cli).pull},
 	{"rm", "<id>...", "delete sessions from the store", (*cli).rm},
+	{"autopush", "on | off | status  [NAME]", "push sessions as they end in Claude Code (needs the passphrase saved: store remember)", (*cli).autopush},
 	{"mirror", "--to-store [--delete] | --from-store [--map FROM=TO]  [--yes]", "make the store match this machine, or this machine match the store (shows the plan without --yes)", (*cli).mirror},
 	{"compact", "--yes", "drop a git store's history to free space (old versions are lost)", (*cli).compact},
 	{"gui", "[--port N] [--no-open] [--browser]", "open the GUI (native window in desktop builds)", (*cli).gui},
@@ -82,6 +83,9 @@ func (c *cli) run(args []string) int {
 		return exitOK
 	case "-v", "--version":
 		name = "version"
+	}
+	if name == "hook" { // run by Claude Code's hooks; not listed
+		return c.hook(args[1:], os.Stdin)
 	}
 	for _, cmd := range commands {
 		if cmd.name != name {

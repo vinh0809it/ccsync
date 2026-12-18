@@ -111,7 +111,7 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
   .activity .act-label { font-weight: 700; white-space: nowrap; }
   .activity .act-step { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .activity .act-step:not(:empty)::before { content: "· "; }
-  body.working :is(.acts .iconbtn, #pushBtn, #pullManyBtn, #removeManyBtn, #refreshBtn, #localRefreshBtn, #compactBtn) {
+  body.working :is(.acts .iconbtn, #autoPush, #pushBtn, #pullManyBtn, #removeManyBtn, #refreshBtn, #localRefreshBtn, #compactBtn) {
     pointer-events: none; opacity: .45; }
   .row.removing { opacity: .45; pointer-events: none; }
   .row.removing .name { text-decoration: line-through; }
@@ -244,6 +244,20 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
   .selall { display: inline-flex; align-items: center; gap: 8px; font-size: 13px;
     color: var(--muted); cursor: pointer; user-select: none; }
   .selall.remember { margin-top: 12px; font-size: 13.5px; }
+  .pw input:disabled { opacity: .65; cursor: not-allowed; }
+  .pw input:disabled + .eye { visibility: hidden; }
+  /* Auto-push switch */
+  .autopush { display: inline-flex; align-items: center; gap: 8px; font-size: 13px;
+    color: var(--muted); cursor: pointer; user-select: none; }
+  .autopush input { appearance: none; -webkit-appearance: none; margin: 0; flex: none; width: 30px; height: 18px;
+    border-radius: 9px; background: var(--line2); position: relative; cursor: pointer; transition: background .15s; }
+  .autopush input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+  .autopush input:checked { background: var(--accent); }
+  .autopush input:checked::after { transform: translateX(12px); }
+  .autopush input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .autopush .apdot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .autopush .apdot.err { background: var(--err); }
   .selall input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent);
     cursor: pointer; }
 
@@ -614,7 +628,7 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
         <button type="button" class="eye" onclick="togglePw(this)" aria-label="Show passphrase">Show</button>
       </div>
       <label class="selall remember hidden" id="unlockRememberRow">
-        <input type="checkbox" id="unlockRemember"> Remember on this computer</label>
+        <input type="checkbox" id="unlockRemember" onchange="syncPassField(true)"> Remember on this computer</label>
       <div id="unlockErr" class="alert hidden" role="alert"></div>
       <button class="btn block" id="unlockGo" onclick="doUnlock()">
         <span id="unlockSpin" class="spin hidden"></span><span id="unlockLbl">Unlock</span>
@@ -740,6 +754,7 @@ try { const t = localStorage.getItem('ccsync-theme'); if (t) document.documentEl
           <div class="toolbar">
             <label class="selall"><input type="checkbox" id="pickAll" onchange="toggleAll(this)"> Select all</label>
             <span class="grow"></span>
+            <label class="autopush hidden" id="autoPushRow"><input type="checkbox" role="switch" id="autoPush" onchange="toggleAutoPush(this)"> Auto-push<span class="apdot hidden" id="autoPushDot"></span></label>
             <button class="btn" id="pushBtn" onclick="doPush()" disabled>Push selected</button>
           </div>
         </div>
@@ -1129,7 +1144,7 @@ function showUnlock() {
     showUnlockAccount();
     showRemember();
     lockError('unlockErr', '');
-    document.getElementById('unlockPass').focus();
+    focusPass();
   }));
   document.getElementById('unlockPass').value = '';
   showUnlockAccount();
@@ -1137,7 +1152,7 @@ function showUnlock() {
   lockError('unlockErr', '');
   document.getElementById('lock').classList.remove('hidden');
   document.getElementById('unlockBox').classList.remove('hidden');
-  document.getElementById('unlockPass').focus();
+  focusPass();
 }
 
 // isGitHub: an account only applies to a repo on github.com over https.
@@ -1168,7 +1183,31 @@ function showRemember() {
   const saved = !!st && st.remembered;
   document.getElementById('unlockRememberRow').classList.toggle('hidden', !state.keychain && !saved);
   document.getElementById('unlockRemember').checked = saved;
-  document.getElementById('unlockPass').placeholder = saved ? 'Saved on this computer' : '';
+  syncPassField(false);
+}
+
+// useSaved: the picked store's saved passphrase will unlock it — saved, and
+// Remember still ticked. Then there is nothing to type.
+function useSaved() {
+  const st = state.stores.find(x => x.name === pickedStore());
+  return !!st && st.remembered && document.getElementById('unlockRemember').checked;
+}
+
+// syncPassField disables the passphrase field while the saved one is used;
+// unticking Remember asks for it (and forgets the saved one on unlock).
+function syncPassField(focus) {
+  const inp = document.getElementById('unlockPass');
+  const saved = useSaved();
+  inp.disabled = saved;
+  if (saved) inp.value = '';
+  inp.placeholder = saved ? 'Saved on this computer' : '';
+  inp.parentElement.querySelector('.eye').disabled = saved;
+  if (focus) focusPass();
+}
+
+function focusPass() {
+  const inp = document.getElementById('unlockPass');
+  (inp.disabled ? document.getElementById('unlockGo') : inp).focus();
 }
 
 function pickedStore() {
@@ -1221,9 +1260,9 @@ async function doSetup() {
 }
 
 async function doUnlock() {
-  const st = state.stores.find(x => x.name === pickedStore());
-  const pass = document.getElementById('unlockPass').value;
-  if (!pass && !(st && st.remembered)) return lockError('unlockErr', 'Enter the passphrase.');
+  const saved = useSaved();
+  const pass = saved ? '' : document.getElementById('unlockPass').value;
+  if (!pass && !saved) return lockError('unlockErr', 'Enter the passphrase.');
   lockError('unlockErr', '');
   busy('unlockGo', 'unlockSpin', true, 'unlockLbl', 'Unlocking…', 'Unlock');
   try {
@@ -1238,7 +1277,8 @@ async function doUnlock() {
   } catch (e) {
     try { state = await api('/api/state'); showRemember(); } catch {} // a stale saved one is gone
     lockError('unlockErr', e.message);
-    document.getElementById('unlockPass').select();
+    const inp = document.getElementById('unlockPass');
+    if (!inp.disabled) inp.select();
   }
   busy('unlockGo', 'unlockSpin', false, 'unlockLbl', '', 'Unlock');
 }
@@ -1325,6 +1365,64 @@ async function openStore() {
   catch (e) { toast(e.message, true); }
 }
 
+// showAutoPush reflects auto-push for the open store, and what its last
+// run did, in the switch's tooltip.
+function showAutoPush() {
+  const row = document.getElementById('autoPushRow');
+  const on = !!state.store.autoPush;
+  row.classList.toggle('hidden', !state.keychain && !on);
+  document.getElementById('autoPush').checked = on;
+  const ap = state.autoPush || {}, last = ap.last;
+  const lines = [on ? 'On: sessions are pushed to this store as they end in Claude Code.'
+                    : 'Push sessions to this store as they end in Claude Code.'];
+  if (ap.queued) lines.push(`${ap.queued} waiting to be pushed.`);
+  let dot = '';
+  if (on && last) {
+    const parts = [`${last.pushed ? last.pushed.length : 0} pushed`];
+    if (last.unchanged) parts.push(`${last.unchanged} already in the store`);
+    if (last.held && last.held.length) parts.push(`${last.held.length} held back — newer in the store; push or pull by hand`);
+    lines.push(`Last run ${new Date(last.at).toLocaleString()}: ${parts.join(', ')}.`);
+    for (const h of last.held || []) lines.push(`  · ${h.title || h.id.slice(0, 8)} (${h.relation})`);
+    for (const e of last.errors || []) lines.push(`Error: ${e}`);
+    dot = last.errors && last.errors.length ? 'err' : last.held && last.held.length ? 'warn' : '';
+  }
+  row.title = lines.join('\n');
+  const d = document.getElementById('autoPushDot');
+  d.classList.toggle('hidden', !dot);
+  d.classList.toggle('err', dot === 'err');
+}
+
+async function toggleAutoPush(cb) {
+  const on = cb.checked;
+  cb.checked = !on; // until it is done
+  const req = { on };
+  if (on && !state.store.remembered) {
+    // The worker runs without anyone to ask: it needs the saved passphrase.
+    const asked = askConfirm('Save the passphrase for auto-push?',
+      '<p>Auto-push runs in the background as sessions end, so it unlocks the store with the passphrase ' +
+      'saved in this computer’s keychain.</p><label for="apPass">Passphrase</label>' +
+      '<div class="pw"><input id="apPass" type="password" autocomplete="current-password" ' +
+      'onkeydown="if(event.key===\'Enter\')document.getElementById(\'askOk\').click()"></div>',
+      'Save and turn on');
+    document.getElementById('apPass').focus();
+    const yes = await asked;
+    const pass = document.getElementById('apPass').value;
+    if (!yes) return;
+    if (!pass) return toast('Enter the passphrase to turn auto-push on.', true);
+    req.passphrase = pass;
+  }
+  cb.disabled = true;
+  try {
+    await runAction(on ? 'Turning auto-push on' : 'Turning auto-push off', async () => {
+      await api('/api/autopush', req);
+      state = await api('/api/state');
+    });
+    showAutoPush();
+    toast(on ? 'Auto-push on — sessions are pushed as they end in Claude Code' : 'Auto-push off');
+  } catch (e) { toast(e.message, true); }
+  cb.disabled = false;
+}
+
 function openMain() {
   selected.clear(); // a switch of store starts clean
   storeMetas = []; storeIds = new Set(); storeLoaded = false; syncStatus = null; statusOk = false; onlyMissing = false;
@@ -1337,6 +1435,7 @@ function openMain() {
   document.getElementById('storeKind').innerHTML = icon;
   document.getElementById('storeKind2').innerHTML = icon;
   document.getElementById('compactBtn').classList.toggle('hidden', !isGitStore());
+  showAutoPush();
   const open = document.getElementById('openStoreBtn');
   open.classList.toggle('hidden', !state.store.link);
   open.title = state.store.kind === 'folder' ? 'Open the folder' : 'Open in the browser';

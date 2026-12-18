@@ -75,6 +75,7 @@ ccsync compact --yes             # drop a git store's history to free space
 ccsync mirror --to-store         # hard sync: make the store match this machine (plan only;
                                  #   --yes to do it, --delete to also drop store-only sessions)
 ccsync mirror --from-store       # hard sync: make this machine match the store
+ccsync autopush on               # push sessions as they end in Claude Code (off, status)
 
 # on the other machine:
 ccsync pull <id> --to ~/dev/myproject        # one session, to a project you choose
@@ -218,6 +219,27 @@ until you confirm (`--yes`).
 - Sessions open in Claude Code (written in the last 30 seconds) are never
   touched either way.
 
+### Auto-push
+
+Turn on **Auto-push** (next to **Push selected** in the GUI) or run
+`ccsync autopush on`, and each session is pushed as it ends in Claude Code —
+no need to open ccsync. It adds `SessionEnd` and `SessionStart` hooks to
+Claude Code's settings (`~/.claude/settings.json`; your other hooks and
+settings stay as they are) and takes them out again when turned off. It
+needs the passphrase saved on this computer (see
+[below](#saving-the-passphrase)): it runs with nobody to ask.
+
+- Closing a session only queues it and starts the push in the background, so
+  Claude Code exits at once.
+- It pushes as **Push** would, never overwriting: a store copy with messages
+  this one lacks (continued on another machine) is held back. The GUI marks
+  the switch with a dot; hover it, or run `ccsync autopush status`, to see
+  what the last run did.
+- What didn't get through — no network, or the machine shut down right
+  after — stays queued and goes with the next session start or end, or when
+  the GUI opens. Claude Code may read hooks only as it starts: restart
+  sessions that were already open when you turned it on.
+
 ## Several stores, and a forgotten passphrase
 
 A machine can be set up for several stores — say `work` and `personal`, each
@@ -241,9 +263,10 @@ Tick **Remember on this computer** when adding or unlocking a store in the
 GUI, or run `ccsync store remember [NAME]`: the passphrase goes into the
 system keychain (macOS Keychain, Windows Credential Manager, or the Secret
 Service — GNOME Keyring, KWallet — on Linux). The GUI then opens that store
-by itself at start, and commands stop asking. Untick it, or run `ccsync
-store unremember [NAME]`, to delete it; forgetting the store deletes it
-too. A machine without a keychain (no desktop session) just keeps asking.
+by itself at start, and commands stop asking. While it is saved, the
+passphrase field is locked; untick **Remember** to type one instead (that
+deletes the saved one when you unlock), or run `ccsync store unremember
+[NAME]`. Forgetting the store deletes it too, and either turns auto-push off. A machine without a keychain (no desktop session) just keeps asking.
 
 **Forgotten passphrase:** there is no recovery — that is what end-to-end
 encryption means. Forget the store on this machine (`ccsync store forget`,
@@ -358,7 +381,7 @@ over HTTP.
 - [x] GUI, native apps for Windows, macOS and Linux
 - [x] Fast-forward-only push and pull, with retry when machines race
 - [x] Several stores per machine; git repos and synced folders
-- [ ] Push automatically when a Claude Code session ends (a `SessionEnd` hook)
+- [x] Push automatically when a Claude Code session ends (a `SessionEnd` hook)
 - [ ] `ccsync history` / `restore` for versions kept in a git store
 - [x] OS keychain caching of the passphrase
 - [ ] Signed/notarized macOS and Windows builds; Homebrew and Scoop

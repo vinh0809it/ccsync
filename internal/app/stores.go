@@ -225,7 +225,8 @@ func (m Stores) UnlockSaved(name string) (*Client, error) {
 }
 
 // Remember saves the store's passphrase in the system keychain (on), or
-// deletes a saved one. The caller has checked the passphrase.
+// deletes a saved one, which turns auto-push off. The caller has checked
+// the passphrase.
 func (m Stores) Remember(name, passphrase string, on bool) error {
 	e, err := m.entry0(name)
 	if err != nil {
@@ -234,7 +235,13 @@ func (m Stores) Remember(name, passphrase string, on bool) error {
 	if on {
 		return keychain.Set(keychainKey(e), passphrase)
 	}
-	return keychain.Delete(keychainKey(e))
+	if err := keychain.Delete(keychainKey(e)); err != nil {
+		return err
+	}
+	if e.AutoPush { // it can't unlock the store any more
+		return m.SetAutoPush(e.Name, false, Executable())
+	}
+	return nil
 }
 
 // Remembered reports whether a passphrase is saved for the store.
@@ -291,6 +298,9 @@ func (m Stores) Forget(name string) error {
 		return err
 	}
 	_ = keychain.Delete(keychainKey(e)) // best effort: a new store may reuse the name
+	if e.AutoPush {
+		_ = syncHooks(reg, Executable()) // best effort: no hooks left for no store
+	}
 	st := m.open(e)
 	unlock, err := st.Lock()
 	if err == nil {
@@ -314,4 +324,13 @@ func expandHome(p string) string {
 		return p
 	}
 	return filepath.Join(home, p[1:])
+}
+
+// CheckPassphrase reports whether passphrase opens the client's store
+// (crypto.ErrWrongPassphrase if not), without syncing.
+func (c *Client) CheckPassphrase(passphrase string) error {
+	return c.locked(func() error {
+		_, err := c.store.Unlock(passphrase)
+		return err
+	})
 }
