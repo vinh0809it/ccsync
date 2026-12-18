@@ -3,6 +3,7 @@ package claudehooks
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestInstallKeepsTheRest(t *testing.T) {
 	if !(strings.Index(s, `"theme"`) < strings.Index(s, `"hooks"`) && strings.Index(s, `"hooks"`) < strings.Index(s, `"statusLine"`)) {
 		t.Fatalf("keys reordered:\n%s", s)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 { // no Unix modes there
 		t.Fatalf("mode changed: %v", fi.Mode())
 	}
 	// Installing again changes nothing.
