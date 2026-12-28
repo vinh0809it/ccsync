@@ -147,7 +147,7 @@ func (g gitTransport) openPart(id, name string) (io.ReadCloser, error) {
 
 // prefetch downloads the bundle blobs of ids that the clone lacks, in one
 // fetch (reading them one by one costs a round trip each).
-func (g gitTransport) prefetch(ids []string) error {
+func (g gitTransport) prefetch(ids []string, progress func(TransferProgress)) error {
 	var paths []string
 	for _, id := range ids {
 		paths = append(paths, sessionsDir+"/"+id+"/")
@@ -183,9 +183,11 @@ func (g gitTransport) prefetch(ids []string) error {
 		return nil
 	}
 	// The fetch git itself makes for missing objects of a partial clone.
-	_, err = g.git(append([]string{"-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "--no-tags",
+	if progress == nil {
+		progress = func(TransferProgress) {}
+	}
+	return g.gitProgress(progress, append([]string{"-c", "fetch.negotiationAlgorithm=noop", "fetch", "--progress", "--no-tags",
 		"--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "origin"}, missing...)...)
-	return err
 }
 
 // gitBlob is a blob streamed out of git; Close reports git's failure.
@@ -198,7 +200,7 @@ type gitBlob struct {
 func (b *gitBlob) Close() error {
 	_, _ = io.Copy(io.Discard, b.ReadCloser) // let git finish writing
 	if err := b.cmd.Wait(); err != nil {
-		return fmt.Errorf("reading from the store: %s", strings.TrimSpace(b.stderr.String()))
+		return stalled(fmt.Errorf("reading from the store: %s", strings.TrimSpace(b.stderr.String())))
 	}
 	return nil
 }

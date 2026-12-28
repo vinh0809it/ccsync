@@ -988,9 +988,9 @@ function trackProgress(id, dlgId, closeId) {
   const bar = box.querySelector('.prog-bar');
   const dlg = document.getElementById(dlgId), close = document.getElementById(closeId);
   const show = p => {
-    step.textContent = p.step + '…';
+    step.textContent = p.step.includes(' — ') ? p.step : p.step + '…'; // no ellipsis after a speed
     const counted = p.total > 0;
-    count.textContent = counted ? `${Math.min(p.done + 1, p.total)} of ${p.total}` : '';
+    count.textContent = counted && !p.step.includes(' — ') ? `${Math.min(p.done + 1, p.total)} of ${p.total}` : '';
     bar.classList.toggle('indet', !counted);
     bar.style.width = counted ? `${Math.max(4, 100 * p.done / p.total)}%` : '';
   };
@@ -1027,7 +1027,10 @@ async function runAction(label, fn) {
   const poll = async () => {
     try {
       const p = await api('/api/progress');
-      step.textContent = p.step ? p.step + (p.total ? ` ${Math.min(p.done + 1, p.total)}/${p.total}` : '') : '';
+      // With bytes and speed (" — 36.1 MiB · 155 KiB/s") git's file count only
+      // stalls on a big file; leave it out.
+      const count = p.total && !p.step.includes(' — ') ? ` ${Math.min(p.done + 1, p.total)}/${p.total}` : '';
+      step.textContent = p.step ? p.step + count : '';
     } catch {}
     if (working) actTimer = setTimeout(poll, 400);
   };

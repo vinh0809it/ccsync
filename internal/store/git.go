@@ -3,14 +3,18 @@ package store
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // gitTransport keeps the store in a git repo; Store.Dir is a local clone
@@ -29,7 +33,7 @@ func (g gitTransport) gitIn(dir string, args ...string) (string, error) {
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(string(out)))
+		return "", stalled(fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(string(out))))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -69,6 +73,15 @@ func (g gitTransport) command(dir string, args ...string) *exec.Cmd {
 		"-c", "core.autocrlf=false",
 		// The user's global hooks are for their code, not this clone.
 		"-c", "core.hooksPath=" + os.DevNull}, args...)
+	if !slices.Contains(args, "push") {
+		// A download that stalls fails (see stalled) instead of hanging.
+		// Not a push: after the upload the server may rightly take its
+		// time (checks, hooks) while sending next to nothing; gitProgress
+		// watches the upload itself.
+		full = append(full[:len(full)-len(args)], append([]string{
+			"-c", fmt.Sprintf("http.lowSpeedLimit=%d", stallBytes),
+			"-c", fmt.Sprintf("http.lowSpeedTime=%d", int(stallTime.Seconds()))}, args...)...)
+	}
 	cmd := exec.Command("git", full...)
 	// English messages: push recognizes a lost race by git's wording.
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
@@ -238,10 +251,10 @@ func containsPath(list, p string) bool {
 // With progress set, the unpublished commits go up pushCommits at a time,
 // so one push never carries more than a few batches of data; each push
 // that succeeds stays published even if a later one fails.
-func (g gitTransport) push(progress func(UploadProgress)) error {
+func (g gitTransport) push(progress func(TransferProgress)) error {
 	if progress == nil {
-		_, err := g.git("push", "--quiet", "-u", "origin", "HEAD")
-		return remoteMoved(err)
+		// Through gitProgress all the same, for its watch on the upload.
+		return remoteMoved(g.gitProgress(func(TransferProgress) {}, "push", "--progress", "-u", "origin", "HEAD"))
 	}
 	ends := []string{"HEAD"}
 	upstream, err := g.git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
@@ -259,8 +272,9 @@ func (g gitTransport) push(progress func(UploadProgress)) error {
 		ends = append(ends, "HEAD")
 	}
 	for i, end := range ends {
-		err := g.gitProgress(func(done, total int) {
-			progress(UploadProgress{Part: i + 1, Parts: len(ends), Done: done, Total: total})
+		err := g.gitProgress(func(p TransferProgress) {
+			p.Part, p.Parts = i+1, len(ends)
+			progress(p)
 		}, "push", "--progress", "-u", "origin", end)
 		if err != nil {
 			return remoteMoved(err)
@@ -272,9 +286,41 @@ func (g gitTransport) push(progress func(UploadProgress)) error {
 // pushCommits is how many commits one push carries at most.
 const pushCommits = 5
 
-// UploadProgress is how far a push is: part Part of Parts, Done of Total
-// files (git objects) uploaded in this part.
-type UploadProgress struct{ Part, Parts, Done, Total int }
+// TransferProgress is how far an upload or download is: part Part of
+// Parts (uploads only), Done of Total files (git objects) in this part,
+// and as git reports them, the bytes moved so far and the speed ("36.1
+// MiB", "155 KiB/s"; empty until git tells).
+type TransferProgress struct {
+	Part, Parts, Done, Total int
+	Bytes, Rate              string
+}
+
+// A download moving fewer than stallBytes a second for stallTime fails, as
+// does an upload that moves nothing for stallTime: the connection is taken
+// for dead rather than waited on forever.
+const stallBytes = 1000
+
+var stallTime = 60 * time.Second
+
+// SetStallTime changes how long a transfer may stall, for tests; the
+// returned function restores it.
+func SetStallTime(d time.Duration) (restore func()) {
+	old := stallTime
+	stallTime = d
+	return func() { stallTime = old }
+}
+
+// ErrStalled means the connection to a git store stopped moving data.
+var ErrStalled = errors.New("the connection to the store stalled (almost no data for a minute) — check the network and try again")
+
+// stalled turns git's report of a transfer that fell below the speed limit
+// into ErrStalled.
+func stalled(err error) error {
+	if err != nil && (strings.Contains(err.Error(), "Operation too slow") || strings.Contains(err.Error(), "curl 28")) {
+		return fmt.Errorf("%w (%v)", ErrStalled, err)
+	}
+	return err
+}
 
 // remoteMoved marks a push rejected because another machine pushed first.
 func remoteMoved(err error) error {
@@ -300,12 +346,46 @@ func (g gitTransport) history() (History, error) {
 	return History{Commits: n, Bytes: size}, err
 }
 
-// writingObjects matches git's upload progress: "Writing objects:  45% (9/20)".
-var writingObjects = regexp.MustCompile(`Writing objects:\s+\d+% \((\d+)/(\d+)\)`)
+// transferLine matches git's upload and download progress: "Writing
+// objects:  45% (9/20), 36.11 MiB | 155.00 KiB/s" ("Receiving" when
+// downloading; the sizes come once git has measured them).
+var transferLine = regexp.MustCompile(`(?:Writing|Receiving) objects:\s+\d+% \((\d+)/(\d+)\)(?:, ([\d.]+) ([^\s,|]+)(?: \| ([\d.]+) ([^\s,]+))?)?,?\s*(?:done\.)?$`)
 
-// gitProgress runs git like git(), reporting its "Writing objects"
-// progress as it streams by.
-func (g gitTransport) gitProgress(progress func(done, total int), args ...string) error {
+// parseTransfer reads one progress line; ok is false for other lines.
+func parseTransfer(line string) (p TransferProgress, ok bool) {
+	m := transferLine.FindStringSubmatch(line)
+	if m == nil {
+		return p, false
+	}
+	p.Done, _ = strconv.Atoi(m[1])
+	p.Total, _ = strconv.Atoi(m[2])
+	if m[3] != "" {
+		p.Bytes = shortNumber(m[3]) + " " + m[4]
+	}
+	if m[5] != "" {
+		p.Rate = shortNumber(m[5]) + " " + m[6]
+	}
+	return p, true
+}
+
+// shortNumber drops digits that don't matter: "36.11" -> "36.1",
+// "155.00" -> "155".
+func shortNumber(s string) string {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return s
+	}
+	if v >= 100 {
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64)
+}
+
+// gitProgress runs git like git(), reporting its upload or download
+// progress as it streams by. While git uploads, it watches the bytes sent:
+// none for stallTime, and git is stopped with ErrStalled. Once the upload
+// is done the server may take as long as it needs to answer.
+func (g gitTransport) gitProgress(progress func(TransferProgress), args ...string) error {
 	cmd, err := g.authed(g.command(g.s.Dir, args...))
 	if err != nil {
 		return err
@@ -318,21 +398,60 @@ func (g gitTransport) gitProgress(progress func(done, total int), args ...string
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	var mu sync.Mutex
+	var uploading, killed bool
+	var moved time.Time
+	var last TransferProgress
+	limit := stallTime // read once, before the watcher starts
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		tick := time.NewTicker(limit / 8)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				mu.Lock()
+				if uploading && time.Since(moved) > limit && !killed {
+					killed = true
+					_ = cmd.Process.Kill()
+					// git's helpers (git-remote-https, stuck on the dead
+					// connection) hold the pipe open too: stop reading.
+					_ = stderr.Close()
+				}
+				mu.Unlock()
+			}
+		}
+	}()
 	var out strings.Builder
 	sc := bufio.NewScanner(stderr)
 	sc.Split(scanCRLF) // progress lines end in \r
 	for sc.Scan() {
 		line := sc.Text()
-		if m := writingObjects.FindStringSubmatch(line); m != nil {
-			done, _ := strconv.Atoi(m[1])
-			total, _ := strconv.Atoi(m[2])
-			progress(done, total)
+		if p, ok := parseTransfer(line); ok {
+			if strings.HasPrefix(strings.TrimSpace(line), "Writing objects") {
+				mu.Lock()
+				if !uploading || p.Done != last.Done || p.Bytes != last.Bytes {
+					moved = time.Now()
+				}
+				uploading, last = !strings.HasSuffix(line, "done."), p
+				mu.Unlock()
+			}
+			progress(p)
 			continue
 		}
 		out.WriteString(line + "\n")
 	}
-	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(out.String()))
+	err = cmd.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if killed {
+		return fmt.Errorf("%w (nothing uploaded for %s)", ErrStalled, limit)
+	}
+	if err != nil {
+		return stalled(fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(out.String())))
 	}
 	return nil
 }
@@ -385,7 +504,7 @@ func (g gitTransport) compact() (CompactResult, error) {
 		return r, err
 	}
 	ref := "refs/heads/" + branch
-	_, err = g.git("push", "--quiet", "--force-with-lease="+ref+":"+old, "origin", fresh+":"+ref)
+	err = g.gitProgress(func(TransferProgress) {}, "push", "--progress", "--force-with-lease="+ref+":"+old, "origin", fresh+":"+ref)
 	if err != nil {
 		if strings.Contains(err.Error(), "stale info") || strings.Contains(err.Error(), "fetch first") ||
 			strings.Contains(err.Error(), "non-fast-forward") {

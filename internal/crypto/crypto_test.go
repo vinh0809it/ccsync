@@ -11,7 +11,9 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(blob, []byte("alice")) || bytes.Contains(blob, []byte("cwd")) {
+	// Strings long enough that random ciphertext (age's base64 header
+	// included) never holds them by chance, as it may a short one.
+	if bytes.Contains(blob, []byte("/home/alice/project")) || bytes.Contains(blob, []byte("xin chào")) {
 		t.Fatal("ciphertext leaks plaintext")
 	}
 	got, err := Decrypt("correct horse", blob)

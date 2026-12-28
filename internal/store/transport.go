@@ -24,7 +24,7 @@ type transport interface {
 	// push shares committed changes; ErrRemoteMoved (wrapped) when another
 	// machine was first.
 	// progress, if set, is told how the upload advances.
-	push(progress func(UploadProgress)) error
+	push(progress func(TransferProgress)) error
 	// history reports what the shared history holds; ErrNoHistory if
 	// there is none.
 	history() (History, error)
@@ -32,8 +32,9 @@ type transport interface {
 	parts(id string) ([]string, error)
 	// openPart opens one of them; a git store downloads it if needed.
 	openPart(id, name string) (io.ReadCloser, error)
-	// prefetch downloads the bundles of several sessions at once.
-	prefetch(ids []string) error
+	// prefetch downloads the bundles of several sessions at once;
+	// progress, if set, is told how the download advances.
+	prefetch(ids []string, progress func(TransferProgress)) error
 	// compact drops the shared history (see Store.Compact).
 	compact() (CompactResult, error)
 	// forget removes what this machine keeps of the store — never the
@@ -100,15 +101,15 @@ func (f folderTransport) sync() error {
 	return nil
 }
 
-func (folderTransport) commit(string) error             { return nil } // writes are already in place
-func (folderTransport) compact() (CompactResult, error) { return CompactResult{}, ErrNoHistory }
-func (folderTransport) push(func(UploadProgress)) error { return nil }
-func (folderTransport) history() (History, error)       { return History{}, ErrNoHistory } // the sync service ships them
+func (folderTransport) commit(string) error               { return nil } // writes are already in place
+func (folderTransport) compact() (CompactResult, error)   { return CompactResult{}, ErrNoHistory }
+func (folderTransport) push(func(TransferProgress)) error { return nil }
+func (folderTransport) history() (History, error)         { return History{}, ErrNoHistory } // the sync service ships them
 
 // forget leaves the folder alone: it is the shared store itself.
 func (folderTransport) forget() error { return nil }
 
-func (folderTransport) prefetch([]string) error { return nil } // nothing to download
+func (folderTransport) prefetch([]string, func(TransferProgress)) error { return nil } // nothing to download
 
 func (f folderTransport) parts(id string) ([]string, error) { return diskParts(f.s, id) }
 

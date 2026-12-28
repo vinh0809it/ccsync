@@ -3,11 +3,17 @@
 package testutil
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,4 +154,37 @@ func WriteSession(t *testing.T, claudeDir, slug, id string, lines ...string) str
 	file := filepath.Join(claudeDir, "projects", slug, id+".jsonl")
 	WriteFile(t, file, strings.Join(lines, "\n")+"\n")
 	return file
+}
+
+// HTTPRemote serves the bare repo at remote (from Remote) over git's smart
+// HTTP and returns its URL. While *stall is true, downloads of objects hang
+// — the server takes the request and sends nothing — while checking for
+// updates still works.
+func HTTPRemote(t *testing.T, remote string, stall *atomic.Bool) string {
+	t.Helper()
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Skip("no git exec path")
+	}
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("no git-http-backend")
+	}
+	dir := RemoteDir(remote)
+	Git(t, dir, "config", "http.receivepack", "true")
+	cgiHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + filepath.Dir(dir), "GIT_HTTP_EXPORT_ALL=1"}}
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if stall.Load() && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "git-upload-pack") {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("want ")) { // asks for objects
+				<-release
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		cgiHandler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	return srv.URL + "/" + filepath.Base(dir)
 }
