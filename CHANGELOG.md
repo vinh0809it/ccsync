@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Uploads and downloads show how much has moved and how fast ("Uploading
+  files — 36.1 MiB · 155 KiB/s"), so a big session on a slow connection no
+  longer looks stuck. Pulling one session reports its download too.
+
+### Fixed
+- A connection to a git store that dies no longer leaves ccsync waiting
+  forever at "Uploading" or "Downloading": an upload that sends nothing for
+  a minute, or a download under 1 KB/s for a minute, fails with a clear
+  error (a pull stops at once). The server may still take its time to
+  accept a finished upload.
+
 ## 0.4.0 — 2026-12-18
 
 ### Added

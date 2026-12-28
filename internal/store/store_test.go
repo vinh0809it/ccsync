@@ -471,7 +471,7 @@ func TestPushInParts(t *testing.T) {
 		}
 	}
 	var parts []int
-	err := st.PushProgress(func(p UploadProgress) {
+	err := st.PushProgress(func(p TransferProgress) {
 		if p.Parts != 3 || p.Done > p.Total {
 			t.Errorf("progress %+v", p)
 		}
@@ -641,7 +641,7 @@ func TestPrefetch(t *testing.T) {
 	b := machine(t)
 	keyB := open(t, b, remote)
 	before := testutil.MissingObjects(t, b.Dir)
-	if err := b.Prefetch([]string{one}); err != nil {
+	if err := b.Prefetch([]string{one}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := before - testutil.MissingObjects(t, b.Dir); got != 1 {
@@ -650,7 +650,7 @@ func TestPrefetch(t *testing.T) {
 	if data, err := payload(t, b, keyB, one); err != nil || string(data) != "current" {
 		t.Fatalf("payload = %q %v", data, err)
 	}
-	if err := b.Prefetch([]string{one}); err != nil { // nothing left to fetch
+	if err := b.Prefetch([]string{one}, nil); err != nil { // nothing left to fetch
 		t.Fatal(err)
 	}
 }

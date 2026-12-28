@@ -237,7 +237,7 @@ func (s *Store) Commit(message string) error { return s.t.commit(message) }
 func (s *Store) Push() error { return s.t.push(nil) }
 
 // PushProgress is Push, telling progress how the upload advances.
-func (s *Store) PushProgress(progress func(UploadProgress)) error { return s.t.push(progress) }
+func (s *Store) PushProgress(progress func(TransferProgress)) error { return s.t.push(progress) }
 
 // History is the size of a git store's history (see Store.History).
 type History struct {
@@ -250,14 +250,15 @@ type History struct {
 func (s *Store) History() (History, error) { return s.t.history() }
 
 // Prefetch downloads the bundles of the sessions ids in one go, ahead of
-// reading them (a git store's clone has none until read).
-func (s *Store) Prefetch(ids []string) error {
+// reading them (a git store's clone has none until read); progress, if
+// set, is told how the download advances.
+func (s *Store) Prefetch(ids []string, progress func(TransferProgress)) error {
 	for _, id := range ids {
 		if err := checkID(id); err != nil {
 			return err
 		}
 	}
-	return s.t.prefetch(ids)
+	return s.t.prefetch(ids, progress)
 }
 
 // Compact replaces the store's history with a single commit holding its

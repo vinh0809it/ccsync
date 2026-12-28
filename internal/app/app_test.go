@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -405,7 +406,14 @@ func TestPushReportsProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	for _, p := range steps {
+	sized := false
+	for i, p := range steps {
+		// "Uploading files — 1.2 KiB · 3 MiB/s": the bytes as git counts them.
+		if step, size, ok := strings.Cut(p.Step, " — "); ok {
+			sized = sized || strings.Contains(size, "B")
+			p.Step = step
+			steps[i] = p
+		}
 		seen[p.Step] = true
 		switch {
 		case p.Step == "Encrypting" && (p.Total != 2 || p.Done < 0 || p.Done >= p.Total),
@@ -427,6 +435,9 @@ func TestPushReportsProgress(t *testing.T) {
 		if !seen[step] {
 			t.Errorf("no %q step in %+v", step, steps)
 		}
+	}
+	if !sized {
+		t.Errorf("no upload size reported: %+v", steps)
 	}
 	if last := steps[len(steps)-1]; last != (Progress{}) {
 		t.Errorf("the operation must end with the zero Progress, got %+v", last)
@@ -674,5 +685,53 @@ func TestOpenedElsewhereIsNotDiverged(t *testing.T) {
 	}
 	if _, err := clientB.Pull(id, filepath.Join(t.TempDir(), "webapp"), false); err != nil {
 		t.Fatalf("pull onto an opened copy: %v", err)
+	}
+}
+
+// TestPullReportsDownload: pulling downloads the bundle first, reporting
+// how much came.
+func TestPullReportsDownload(t *testing.T) {
+	remote := testutil.Remote(t)
+	a, clientA := machine(t, remote)
+	const id = "78787878-aaaa-bbbb-cccc-000000000001"
+	s := localSession(t, a, id, `{"type":"user","uuid":"u1","message":{"content":"hi"}}`)
+	if _, err := clientA.Push([]session.Session{s}, "", PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	_, clientB := machine(t, remote)
+	var steps []string
+	clientB.OnProgress = func(p Progress) { steps = append(steps, p.Step) }
+	if _, err := clientB.Pull(id, filepath.Join(t.TempDir(), "webapp"), false); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		if strings.HasPrefix(step, "Downloading — ") && strings.Contains(step, "B") {
+			return
+		}
+	}
+	t.Fatalf("no download size reported: %q", steps)
+}
+
+// TestPullFailsOnStalledConnection: a store connection that stops sending
+// ends the pull with store.ErrStalled, once, instead of hanging.
+func TestPullFailsOnStalledConnection(t *testing.T) {
+	defer store.SetStallTime(2 * time.Second)()
+	var stall atomic.Bool
+	url := testutil.HTTPRemote(t, testutil.Remote(t), &stall)
+	a, clientA := machine(t, url)
+	const id = "79797979-aaaa-bbbb-cccc-000000000001"
+	s := localSession(t, a, id, `{"type":"user","uuid":"u1","message":{"content":"hi"}}`)
+	if _, err := clientA.Push([]session.Session{s}, "", PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	_, clientB := machine(t, url) // clones the metadata only
+	stall.Store(true)
+	start := time.Now()
+	_, err := clientB.PullMany([]string{id}, PathMap{}, false)
+	if !errors.Is(err, store.ErrStalled) {
+		t.Fatalf("err = %v, want ErrStalled", err)
+	}
+	if d := time.Since(start); d > 15*time.Second {
+		t.Fatalf("took %s: stalled more than once", d)
 	}
 }

@@ -42,6 +42,9 @@ func (c *Client) pull(idPrefix, dest string, force bool) (PullResult, error) {
 	if err != nil {
 		return PullResult{}, err
 	}
+	if err := c.download([]string{meta.SessionID}); err != nil {
+		return PullResult{}, err
+	}
 	c.progress("Pulling", 0, 1)
 	return c.pullMeta(meta, dest, nil, force, force)
 }
@@ -182,12 +185,13 @@ func (c *Client) pullMany(ids []string, m PathMap, force, keepLive bool, inPlace
 			res.Failed = append(res.Failed, PullFailure{ID: id, Err: fmt.Errorf("can't be read (pushed by an incompatible ccsync?)")})
 		}
 		// One download for all of them, not one per session.
-		c.progress("Downloading", 0, 0)
 		var want []string
 		for _, m := range metas {
 			want = append(want, m.SessionID)
 		}
-		_ = c.store.Prefetch(want) // only a speed-up: each read downloads what's still missing
+		if err := c.download(want); err != nil {
+			return err
+		}
 		for i, meta := range metas {
 			c.progress("Pulling", i, len(metas))
 			var over *session.Session
@@ -256,4 +260,31 @@ func shellQuote(p string) string {
 		return p
 	}
 	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+}
+
+// download fetches the bundles of ids ahead of reading them, in one go,
+// reporting how it advances. Other failures are left to the reads, which
+// download whatever is still missing; a stalled connection ends the pull
+// at once rather than stalling again on every read.
+func (c *Client) download(ids []string) error {
+	c.progress("Downloading", 0, 0)
+	err := c.store.Prefetch(ids, func(p store.TransferProgress) {
+		c.progress("Downloading"+transferred(p), p.Done, p.Total)
+	})
+	if errors.Is(err, store.ErrStalled) {
+		return err
+	}
+	return nil
+}
+
+// transferred describes the bytes and speed of a transfer, when git has
+// measured them: " — 36.1 MiB · 155 KiB/s".
+func transferred(p store.TransferProgress) string {
+	switch {
+	case p.Bytes != "" && p.Rate != "":
+		return " — " + p.Bytes + " · " + p.Rate
+	case p.Bytes != "":
+		return " — " + p.Bytes
+	}
+	return ""
 }
