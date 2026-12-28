@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 — 2026-12-28
 
 ### Changed
 - Uploads and downloads show how much has moved and how fast ("Uploading
